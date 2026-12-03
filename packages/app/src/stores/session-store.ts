@@ -9,6 +9,7 @@ import {
   appendSubmittedUserMessage,
   handoffCreatedAgentUserMessageToStream,
   removeSubmittedUserMessage,
+  type ProviderSwitchItem,
   type StreamItem,
   type TodoEntry,
   type UserMessageItem,
@@ -23,7 +24,6 @@ import {
   type MessageSubmissionRejectionOutcome,
 } from "@/composer/submission/model";
 import type { PendingPermission } from "@/types/shared";
-import type { ComposerAttachment } from "@/attachments/types";
 import type { AgentLifecycleStatus } from "@getpaseo/protocol/agent-lifecycle";
 import type {
   AgentPermissionRequest,
@@ -116,6 +116,8 @@ export interface Agent {
   metadata?: Record<string, JsonValue>;
   projectPlacement?: ProjectPlacementPayload | null;
 }
+
+export type AgentOverlay = (agent: Agent) => Agent;
 
 export interface WorkspaceDescriptor {
   parentWorkspaceId?: string;
@@ -260,6 +262,108 @@ function preserveMapIdentity<Key, Value>(
   return changed ? next : existing;
 }
 
+function preserveAgentFieldIdentity(previous: Agent | undefined, incoming: Agent): Agent {
+  if (!previous || previous === incoming) return incoming;
+  const next = { ...incoming };
+  let changed = Object.keys(previous).length !== Object.keys(next).length;
+  for (const key of Object.keys(next) as (keyof Agent)[]) {
+    if (next[key] === previous[key]) continue;
+    if (key in previous && equal(next[key], previous[key])) {
+      Object.assign(next, { [key]: previous[key] });
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? next : previous;
+}
+
+function buildServerBaseView(
+  current: Map<string, Agent>,
+  bases: Map<string, Agent>,
+): Map<string, Agent> {
+  let baseView = current;
+  let copied = false;
+  for (const [id, base] of bases) {
+    if (!current.has(id)) continue;
+    if (!copied) {
+      baseView = new Map(current);
+      copied = true;
+    }
+    baseView.set(id, base);
+  }
+  return baseView;
+}
+
+function shouldDropOverlay(
+  serverAgent: Agent | undefined,
+  oldBase: Agent | undefined,
+): serverAgent is undefined {
+  if (!serverAgent) return true;
+  if (serverAgent.archivedAt != null) return true;
+  return oldBase !== undefined && serverAgent.provider !== oldBase.provider;
+}
+
+function projectAgentMapWithOverlays(input: {
+  current: Map<string, Agent>;
+  otherMap: Map<string, Agent>;
+  updater: Map<string, Agent> | ((prev: Map<string, Agent>) => Map<string, Agent>);
+  overlays: Map<string, AgentOverlay>;
+  bases: Map<string, Agent>;
+}): {
+  agents: Map<string, Agent>;
+  overlays: Map<string, AgentOverlay>;
+  bases: Map<string, Agent>;
+} | null {
+  if (input.overlays.size === 0) {
+    const next = typeof input.updater === "function" ? input.updater(input.current) : input.updater;
+    return next === input.current
+      ? null
+      : { agents: next, overlays: input.overlays, bases: input.bases };
+  }
+
+  const baseView =
+    typeof input.updater === "function"
+      ? buildServerBaseView(input.current, input.bases)
+      : input.current;
+  const rawNext = typeof input.updater === "function" ? input.updater(baseView) : input.updater;
+  if (rawNext === baseView) return null;
+
+  const nextAgents = new Map(rawNext);
+  let nextOverlays = input.overlays;
+  let nextBases = input.bases;
+  for (const [id, overlay] of input.overlays) {
+    const serverAgent = rawNext.get(id);
+    const oldBase = input.bases.get(id);
+    if (shouldDropOverlay(serverAgent, oldBase)) {
+      // Keep the session overlay when this map dropped the id because it lives in the other map
+      // (for example, `agentDetails` clearing after `agents` accepted the directory delta).
+      if (!serverAgent && input.otherMap.has(id)) continue;
+      if (oldBase && !input.current.has(id)) continue;
+      if (nextOverlays === input.overlays) nextOverlays = new Map(input.overlays);
+      if (nextBases === input.bases) nextBases = new Map(input.bases);
+      nextOverlays.delete(id);
+      nextBases.delete(id);
+      continue;
+    }
+    if (nextBases === input.bases) nextBases = new Map(input.bases);
+    nextBases.set(id, serverAgent);
+    nextAgents.set(id, preserveAgentFieldIdentity(input.current.get(id), overlay(serverAgent)));
+  }
+  return { agents: nextAgents, overlays: nextOverlays, bases: nextBases };
+}
+
+/** Reads the un-overlaid remote snapshot of an agent (used by optimistic mutation queues). */
+export function getSessionAgentBase(serverId: string, agentId: string): Agent | null {
+  const session = useSessionStore.getState().sessions[serverId];
+  if (!session) return null;
+  return (
+    session.agentOverlayBases.get(agentId) ??
+    session.agents.get(agentId) ??
+    session.agentDetails.get(agentId) ??
+    null
+  );
+}
+
 export type ExplorerEntryKind = "file" | "directory";
 
 export interface ExplorerEntry {
@@ -298,6 +402,7 @@ export interface DaemonServerInfo {
   version: string | null;
   machineKind?: string | null;
   desktopManaged?: boolean;
+  permissions?: ServerInfoStatusPayload["permissions"];
   capabilities?: ServerCapabilities;
   features?: ServerInfoStatusPayload["features"];
 }
@@ -311,6 +416,7 @@ export function toDaemonServerInfo(serverInfo: ServerInfoStatusPayload): DaemonS
     ...(serverInfo.desktopManaged !== undefined
       ? { desktopManaged: serverInfo.desktopManaged }
       : {}),
+    ...(serverInfo.permissions ? { permissions: serverInfo.permissions } : {}),
     ...(serverInfo.capabilities ? { capabilities: serverInfo.capabilities } : {}),
     ...(serverInfo.features ? { features: serverInfo.features } : {}),
   };
@@ -320,11 +426,18 @@ export interface AgentTimelineCursorState {
   epoch: string;
   startSeq: number;
   endSeq: number;
+  activeSegmentStartSeq?: number;
   retainedRanges?: Array<{
     startSeq: number;
     endSeq: number;
     hasOlder?: boolean;
   }>;
+}
+
+/** The latest conversation rewind applied to an agent's history, by its sequence number. */
+export interface AgentTimelineRewind {
+  epoch: string;
+  seq: number;
 }
 
 export type AgentTimelineState =
@@ -534,6 +647,7 @@ export interface SessionState {
   agentTimelineUnsettledTurn: Map<string, UnsettledTurn>;
   agentTimelineHasOlder: Map<string, boolean>;
   agentTimelineHasNewer: Map<string, boolean>;
+  agentTimelineLatestRewind: Map<string, AgentTimelineRewind>;
   agentTimelineOlderFetchInFlight: Map<string, boolean>;
   historySyncGeneration: number;
   agentHistorySyncGeneration: Map<string, number>;
@@ -547,6 +661,10 @@ export interface SessionState {
   agents: Map<string, Agent>;
   workspaceAgentActivity: Map<string, WorkspaceAgentActivity>;
   agentDetails: Map<string, Agent>;
+  // Pending optimistic projections layered onto `agents` / `agentDetails`.
+  // `agentOverlayBases` keeps the un-overlaid remote snapshot only for overlaid ids.
+  agentOverlays: Map<string, AgentOverlay>;
+  agentOverlayBases: Map<string, Agent>;
   workspaces: Map<string, WorkspaceDescriptor>;
   // All active project descriptors, keyed by host-local projectId.
   projects: Map<string, ProjectDescriptor>;
@@ -559,12 +677,6 @@ export interface SessionState {
 
   // File explorer
   fileExplorer: Map<string, AgentFileExplorerState>;
-
-  // Queued messages
-  queuedMessages: Map<
-    string,
-    Array<{ id: string; text: string; attachments: ComposerAttachment[] }>
-  >;
 }
 
 // Global store state
@@ -623,6 +735,7 @@ interface SessionStoreActions {
     serverId: string,
     agentId: string,
     message: UserMessageItem,
+    options?: { providerSwitch?: ProviderSwitchItem },
   ) => void;
   acceptAgentMessageSubmission: (
     serverId: string,
@@ -655,6 +768,12 @@ interface SessionStoreActions {
   setAgentTimelineHasNewer: (
     serverId: string,
     state: Map<string, boolean> | ((prev: Map<string, boolean>) => Map<string, boolean>),
+  ) => void;
+  /** Records a rewind applied to the agent's history; an older one of the same history is ignored. */
+  recordAgentTimelineRewind: (
+    serverId: string,
+    agentId: string,
+    rewind: AgentTimelineRewind,
   ) => void;
   setAgentTimelineOlderFetchInFlight: (
     serverId: string,
@@ -702,6 +821,7 @@ interface SessionStoreActions {
     serverId: string,
     agents: Map<string, Agent> | ((prev: Map<string, Agent>) => Map<string, Agent>),
   ) => void;
+  setAgentOverlay: (serverId: string, agentId: string, overlay: AgentOverlay | null) => void;
   setWorkspaces: (
     serverId: string,
     workspaces:
@@ -741,16 +861,6 @@ interface SessionStoreActions {
     state:
       | Map<string, AgentFileExplorerState>
       | ((prev: Map<string, AgentFileExplorerState>) => Map<string, AgentFileExplorerState>),
-  ) => void;
-
-  // Queued messages
-  setQueuedMessages: (
-    serverId: string,
-    value:
-      | Map<string, Array<{ id: string; text: string; attachments: ComposerAttachment[] }>>
-      | ((
-          prev: Map<string, Array<{ id: string; text: string; attachments: ComposerAttachment[] }>>,
-        ) => Map<string, Array<{ id: string; text: string; attachments: ComposerAttachment[] }>>),
   ) => void;
 
   // Hydration
@@ -795,6 +905,7 @@ function createInitialSessionState(
     agentTimelineUnsettledTurn: new Map(),
     agentTimelineHasOlder: new Map(),
     agentTimelineHasNewer: new Map(),
+    agentTimelineLatestRewind: new Map(),
     agentTimelineOlderFetchInFlight: new Map(),
     historySyncGeneration: 0,
     agentHistorySyncGeneration: new Map(),
@@ -804,12 +915,13 @@ function createInitialSessionState(
     agents: new Map(),
     workspaceAgentActivity: new Map(),
     agentDetails: new Map(),
+    agentOverlays: new Map(),
+    agentOverlayBases: new Map(),
     workspaces: new Map(),
     projects: new Map(),
     restoringWorkspaces: new Map(),
     pendingPermissions: new Map(),
     fileExplorer: new Map(),
-    queuedMessages: new Map(),
   };
 }
 
@@ -1212,7 +1324,7 @@ export const useSessionStore = create<SessionStore>()(
         });
       },
 
-      beginAgentMessageSubmission: (serverId, agentId, message) => {
+      beginAgentMessageSubmission: (serverId, agentId, message, options) => {
         set((prev) => {
           const session = prev.sessions[serverId];
           if (!session) return prev;
@@ -1225,6 +1337,7 @@ export const useSessionStore = create<SessionStore>()(
             tail: currentTail,
             head: currentHead,
             message,
+            providerSwitch: options?.providerSwitch,
           });
           const submissions = beginMessageSubmission(
             session.messageSubmissions.get(agentId) ?? [],
@@ -1475,6 +1588,24 @@ export const useSessionStore = create<SessionStore>()(
         });
       },
 
+      recordAgentTimelineRewind: (serverId, agentId, rewind) => {
+        set((prev) => {
+          const session = prev.sessions[serverId];
+          if (!session) return prev;
+          const current = session.agentTimelineLatestRewind.get(agentId);
+          if (current && current.epoch === rewind.epoch && current.seq >= rewind.seq) return prev;
+          const next = new Map(session.agentTimelineLatestRewind);
+          next.set(agentId, rewind);
+          return {
+            ...prev,
+            sessions: {
+              ...prev.sessions,
+              [serverId]: { ...session, agentTimelineLatestRewind: next },
+            },
+          };
+        });
+      },
+
       setAgentTimelineOlderFetchInFlight: (serverId, state) => {
         set((prev) => {
           const session = prev.sessions[serverId];
@@ -1692,8 +1823,14 @@ export const useSessionStore = create<SessionStore>()(
           if (!session) {
             return prev;
           }
-          const nextAgents = typeof agents === "function" ? agents(session.agents) : agents;
-          if (session.agents === nextAgents) {
+          const projected = projectAgentMapWithOverlays({
+            current: session.agents,
+            otherMap: session.agentDetails,
+            updater: agents,
+            overlays: session.agentOverlays,
+            bases: session.agentOverlayBases,
+          });
+          if (!projected) {
             return prev;
           }
           return {
@@ -1702,9 +1839,11 @@ export const useSessionStore = create<SessionStore>()(
               ...prev.sessions,
               [serverId]: {
                 ...session,
-                agents: nextAgents,
+                agents: projected.agents,
+                agentOverlays: projected.overlays,
+                agentOverlayBases: projected.bases,
                 workspaceAgentActivity: buildWorkspaceAgentActivityIndex(
-                  nextAgents,
+                  projected.agents,
                   session.workspaceAgentActivity,
                 ),
               },
@@ -1719,15 +1858,92 @@ export const useSessionStore = create<SessionStore>()(
           if (!session) {
             return prev;
           }
-          const nextAgents = typeof agents === "function" ? agents(session.agentDetails) : agents;
-          if (session.agentDetails === nextAgents) {
+          const projected = projectAgentMapWithOverlays({
+            current: session.agentDetails,
+            otherMap: session.agents,
+            updater: agents,
+            overlays: session.agentOverlays,
+            bases: session.agentOverlayBases,
+          });
+          if (!projected) {
             return prev;
           }
           return {
             ...prev,
             sessions: {
               ...prev.sessions,
-              [serverId]: { ...session, agentDetails: nextAgents },
+              [serverId]: {
+                ...session,
+                agentDetails: projected.agents,
+                agentOverlays: projected.overlays,
+                agentOverlayBases: projected.bases,
+              },
+            },
+          };
+        });
+      },
+
+      setAgentOverlay: (serverId, agentId, overlay) => {
+        set((prev) => {
+          const session = prev.sessions[serverId];
+          if (!session) return prev;
+          const inAgents = session.agents.has(agentId);
+          const inDetails = !inAgents && session.agentDetails.has(agentId);
+          if (!inAgents && !inDetails) {
+            if (!session.agentOverlays.has(agentId) && !session.agentOverlayBases.has(agentId)) {
+              return prev;
+            }
+            const agentOverlays = new Map(session.agentOverlays);
+            const agentOverlayBases = new Map(session.agentOverlayBases);
+            agentOverlays.delete(agentId);
+            agentOverlayBases.delete(agentId);
+            return {
+              ...prev,
+              sessions: {
+                ...prev.sessions,
+                [serverId]: { ...session, agentOverlays, agentOverlayBases },
+              },
+            };
+          }
+          const targetMap = inAgents ? session.agents : session.agentDetails;
+          const currentProjected = targetMap.get(agentId)!;
+          const base = session.agentOverlayBases.get(agentId) ?? currentProjected;
+          const agentOverlays = new Map(session.agentOverlays);
+          const agentOverlayBases = new Map(session.agentOverlayBases);
+          let nextAgent: Agent;
+          if (overlay === null) {
+            if (!agentOverlays.has(agentId) && !agentOverlayBases.has(agentId)) return prev;
+            agentOverlays.delete(agentId);
+            agentOverlayBases.delete(agentId);
+            nextAgent = preserveAgentFieldIdentity(currentProjected, base);
+          } else {
+            agentOverlays.set(agentId, overlay);
+            agentOverlayBases.set(agentId, base);
+            nextAgent = preserveAgentFieldIdentity(currentProjected, overlay(base));
+          }
+          const nextMap =
+            nextAgent === currentProjected ? targetMap : new Map(targetMap).set(agentId, nextAgent);
+          return {
+            ...prev,
+            sessions: {
+              ...prev.sessions,
+              [serverId]: {
+                ...session,
+                agentOverlays,
+                agentOverlayBases,
+                ...(inAgents
+                  ? {
+                      agents: nextMap,
+                      workspaceAgentActivity:
+                        nextMap === session.agents
+                          ? session.workspaceAgentActivity
+                          : buildWorkspaceAgentActivityIndex(
+                              nextMap,
+                              session.workspaceAgentActivity,
+                            ),
+                    }
+                  : { agentDetails: nextMap }),
+              },
             },
           };
         });
@@ -1992,27 +2208,6 @@ export const useSessionStore = create<SessionStore>()(
             sessions: {
               ...prev.sessions,
               [serverId]: { ...session, fileExplorer: nextState },
-            },
-          };
-        });
-      },
-
-      // Queued messages
-      setQueuedMessages: (serverId, value) => {
-        set((prev) => {
-          const session = prev.sessions[serverId];
-          if (!session) {
-            return prev;
-          }
-          const nextValue = typeof value === "function" ? value(session.queuedMessages) : value;
-          if (session.queuedMessages === nextValue) {
-            return prev;
-          }
-          return {
-            ...prev,
-            sessions: {
-              ...prev.sessions,
-              [serverId]: { ...session, queuedMessages: nextValue },
             },
           };
         });

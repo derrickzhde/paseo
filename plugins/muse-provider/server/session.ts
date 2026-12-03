@@ -10,6 +10,7 @@ import type {
   ProviderMcpServerConfig,
   ProviderCatalog,
   ProviderToolCallDetail,
+  ProviderUsage,
 } from "@getpaseo/plugin/server/provider";
 import type { z } from "zod";
 import { MspConnection, commandId, type Notification } from "./connection.js";
@@ -45,6 +46,15 @@ import { Recovery } from "./recovery.js";
 import { Questions } from "./questions.js";
 import { Commands } from "./commands.js";
 
+function tokenUsage({ cumulative, usage }: z.infer<typeof tokenUsageSchema>): ProviderUsage {
+  return {
+    inputTokens: cumulative.promptTokens,
+    outputTokens: cumulative.outputTokens,
+    cachedInputTokens: cumulative.cacheReadTokens ?? usage?.cachedTokens,
+    totalCostUsd: cumulative.cost?.partial === false ? cumulative.cost.usd : undefined,
+  };
+}
+
 interface SessionOptions {
   serveArgs: string[];
   id: string;
@@ -77,6 +87,7 @@ export class Session {
   private opening = true;
   private closing = false;
   private systemPromptPending = true;
+  private lastUsage: ProviderUsage = {};
   private interruptCompletion: {
     turnId: string;
     resolve(): void;
@@ -464,25 +475,21 @@ export class Session {
       case "turn/completed":
         this.completeTurn(notification.params);
         break;
-      case "session/tokenUsage": {
+      case "session/tokenUsage":
         this.acceptTokenUsage(tokenUsageSchema.parse(notification.params));
         break;
-      }
       case "session/contextUsage": {
         const params = contextUsageSchema.parse(notification.params);
-        this.options.emit({
-          type: "session.usage",
-          sessionId: this.options.id,
-          usage: {
-            contextWindowUsedTokens: params.usedTokens,
-            contextWindowMaxTokens: params.windowTokens,
-          },
+        this.updateUsage({
+          contextWindowUsedTokens: params.usedTokens,
+          contextWindowMaxTokens: params.windowTokens,
         });
         break;
       }
     }
   }
   private acceptTokenUsage(params: z.infer<typeof tokenUsageSchema>): void {
+    this.lastUsage = { ...this.lastUsage, ...tokenUsage(params) };
     this.options.emit({
       type: "session.usage",
       sessionId: this.options.id,
@@ -511,12 +518,12 @@ export class Session {
             },
           }
         : {}),
-      usage: {
-        inputTokens: params.cumulative.promptTokens,
-        outputTokens: params.cumulative.outputTokens,
-        cachedInputTokens: params.usage?.cachedTokens,
-      },
+      usage: this.lastUsage,
     });
+  }
+  private updateUsage(update: ProviderUsage): void {
+    this.lastUsage = { ...this.lastUsage, ...update };
+    this.options.emit({ type: "session.usage", sessionId: this.options.id, usage: this.lastUsage });
   }
   private startTurn(input: unknown): void {
     const params = turnSchema.parse(input);
