@@ -33,7 +33,8 @@ export const EnrichedMarkdownText = ({
 }) => {
   const normalizedStyle = useMemo(() => normalizeMarkdownStyle(markdownStyle), [markdownStyle]);
   const [parsed, setParsed] = useState(null);
-  const [katex, setKatex] = useState(null);
+  // undefined until KaTeX has been loaded once; null when it is not installed.
+  const [katex, setKatex] = useState(undefined);
   const [parseError, setParseError] = useState(false);
   const {
     underline = false,
@@ -83,7 +84,7 @@ export const EnrichedMarkdownText = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown, underline, latexMath, superscript, subscript, highlight, hardSoftBreaks, preserveBlankLines, admonitions, textLinkKey, inlineCodeLinkKey, parsed]);
   useEffect(() => {
-    if (immediate && (!latexMath || katex)) return;
+    if (immediate && (!latexMath || katex !== undefined)) return;
     let cancelled = false;
     const katexPromise = latexMath ? loadKaTeX() : Promise.resolve(null);
     Promise.all([parseMarkdown(markdown, {
@@ -128,7 +129,7 @@ export const EnrichedMarkdownText = ({
     onCodeBlockPress
   }), [onLinkPress, onLinkLongPress, onImagePress, onTaskListItemPress, onCodeBlockPress]);
   const capabilities = useMemo(() => ({
-    katex,
+    katex: katex ?? null,
     enableTaskListItemToggle,
     renderers
   }), [katex, enableTaskListItemToggle, renderers]);

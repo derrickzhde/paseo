@@ -51,7 +51,10 @@ export const EnrichedMarkdownText = ({
     ast: ASTNode;
     markdown: string;
   } | null>(null);
-  const [katex, setKatex] = useState<KaTeXInstance | null>(null);
+  // undefined until KaTeX has been loaded once; null when it is not installed.
+  const [katex, setKatex] = useState<KaTeXInstance | null | undefined>(
+    undefined
+  );
   const [parseError, setParseError] = useState<boolean>(false);
 
   const {
@@ -117,7 +120,7 @@ export const EnrichedMarkdownText = ({
   ]);
 
   useEffect(() => {
-    if (immediate && (!latexMath || katex)) return;
+    if (immediate && (!latexMath || katex !== undefined)) return;
     let cancelled = false;
 
     const katexPromise = latexMath ? loadKaTeX() : Promise.resolve(null);
@@ -201,7 +204,7 @@ export const EnrichedMarkdownText = ({
   );
 
   const capabilities = useMemo<RenderCapabilities>(
-    () => ({ katex, enableTaskListItemToggle, renderers }),
+    () => ({ katex: katex ?? null, enableTaskListItemToggle, renderers }),
     [katex, enableTaskListItemToggle, renderers]
   );
 
