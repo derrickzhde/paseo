@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.1 - 2026-12-03
+
+- **Fork release integrating upstream v0.19.0:** Includes [upstream v0.19.0](https://github.com/getpaseo/paseo/releases/tag/v0.19.0). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+
+### Changed
+
+- **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
+- **Math while streaming:** Formulas in a streaming reply stay intact while the new streaming stabilizer closes unfinished Markdown around them.
+- **Session metrics with switchable providers:** Session speed and cache-hit metrics restart with the new provider after a mid-chat provider switch.
+
 ## 0.19.0 - 2026-12-03
 
 - **Switch providers mid-chat:** Switch a chat to another provider and keep the conversation, with chat history now stored on the host. ([#11410](https://github.com/getpaseo/paseo/pull/11410))

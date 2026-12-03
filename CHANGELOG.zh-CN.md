@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.1 - 2026-12-03
+
+- **集成上游 v0.19.0 的 Fork 版本：** 包含 [上游 v0.19.0](https://github.com/getpaseo/paseo/releases/tag/v0.19.0)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+
+### 变更
+
+- **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
+- **流式输出中的公式：** 新的流式稳定器补全未结束的 Markdown 时，流式回复中的公式保持完整。
+- **可切换提供方的会话指标：** 对话中途切换提供方后，会话速度和缓存命中率改为从新提供方重新统计。
+
 ## 0.19.0 - 2026-12-03
 
 - **对话中切换 Provider**：可将对话切换到其他 Provider 并保留对话内容，对话记录现在存储在主机上。([#11410](https://github.com/getpaseo/paseo/pull/11410))
