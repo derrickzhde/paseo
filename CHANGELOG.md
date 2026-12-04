@@ -1,14 +1,26 @@
 # Changelog
 
-## 0.19.1 - 2026-12-03
+## 0.19.2 - 2026-12-04
 
-- **Fork release integrating upstream v0.19.0:** Includes [upstream v0.19.0](https://github.com/getpaseo/paseo/releases/tag/v0.19.0). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.19.1:** Includes [upstream v0.19.1](https://github.com/getpaseo/paseo/releases/tag/v0.19.1). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Changed
 
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **Math while streaming:** Formulas in a streaming reply stay intact while the new streaming stabilizer closes unfinished Markdown around them.
 - **Session metrics with switchable providers:** Session speed and cache-hit metrics restart with the new provider after a mid-chat provider switch.
+
+## 0.19.1 - 2026-12-03
+
+### Changed
+
+- Changed agent messages and subagent finish notifications to default to `steer`, falling back to `queue` on providers that cannot steer mid-turn instead of interrupting the active turn ([#11915](https://github.com/getpaseo/paseo/pull/11915))
+
+### Fixed
+
+- Fixed direct `steer` and `interrupt` prompts clearing queued messages and finish notifications from the queue ([#11915](https://github.com/getpaseo/paseo/pull/11915))
+- Fixed queued message batches being dropped instead of held after transient dispatch errors or run-start timeouts ([#11915](https://github.com/getpaseo/paseo/pull/11915))
+- Fixed parent agents missing the follow-up completion notice when Claude runs a queued steer as a separate turn ([#11872](https://github.com/getpaseo/paseo/pull/11872))
 
 ## 0.19.0 - 2026-12-03
 

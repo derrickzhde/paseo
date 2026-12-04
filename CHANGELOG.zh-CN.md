@@ -1,14 +1,26 @@
 # Changelog
 
-## 0.19.1 - 2026-12-03
+## 0.19.2 - 2026-12-04
 
-- **集成上游 v0.19.0 的 Fork 版本：** 包含 [上游 v0.19.0](https://github.com/getpaseo/paseo/releases/tag/v0.19.0)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.19.1 的 Fork 版本：** 包含 [上游 v0.19.1](https://github.com/getpaseo/paseo/releases/tag/v0.19.1)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
 - **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **流式输出中的公式：** 新的流式稳定器补全未结束的 Markdown 时，流式回复中的公式保持完整。
 - **可切换提供方的会话指标：** 对话中途切换提供方后，会话速度和缓存命中率改为从新提供方重新统计。
+
+## 0.19.1 - 2026-12-03
+
+### 变更
+
+- 将 Agent 消息和子 Agent 完成通知的默认行为改为 `steer`，在不支持运行中转向的 Provider 上回退到 `queue` 而不中断当前轮次 ([#11915](https://github.com/getpaseo/paseo/pull/11915))
+
+### 修复
+
+- 修复直接发送 `steer` 或 `interrupt` 消息时清空队列中的消息和完成通知的问题 ([#11915](https://github.com/getpaseo/paseo/pull/11915))
+- 修复排队消息批次在临时派发错误或启动超时后被丢弃而不是保留的问题 ([#11915](https://github.com/getpaseo/paseo/pull/11915))
+- 修复 Claude 将排队的 steer 作为独立轮次执行后，父 Agent 漏收后续完成通知的问题 ([#11872](https://github.com/getpaseo/paseo/pull/11872))
 
 ## 0.19.0 - 2026-12-03
 
