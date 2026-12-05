@@ -1240,5 +1240,8 @@ test("fork release tags never publish @getpaseo npm packages", () => {
     readFileSync(new URL(".github/workflows/npm-release.yml", repoRoot), "utf8"),
   );
   assert.deepEqual([...jobs.keys()], ["publish"]);
-  assert.match(jobs.get("publish").join("\n"), /^    if: github\.repository == 'getpaseo\/paseo'$/m);
+  assert.match(
+    jobs.get("publish").join("\n"),
+    /^    if: github\.repository == 'getpaseo\/paseo'$/m,
+  );
 });
