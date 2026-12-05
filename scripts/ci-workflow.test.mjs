@@ -1234,3 +1234,11 @@ test("npm release offers a main-only canary with trusted publishing", () => {
   assert.ok(actions.length > 0);
   for (const [, action] of actions) assert.match(action, /@[a-f0-9]{40}$/);
 });
+
+test("fork release tags never publish @getpaseo npm packages", () => {
+  const jobs = jobBlocks(
+    readFileSync(new URL(".github/workflows/npm-release.yml", repoRoot), "utf8"),
+  );
+  assert.deepEqual([...jobs.keys()], ["publish"]);
+  assert.match(jobs.get("publish").join("\n"), /^    if: github\.repository == 'getpaseo\/paseo'$/m);
+});

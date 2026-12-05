@@ -32,6 +32,7 @@ permissions:
 
 jobs:
   publish:
+    if: github.repository == 'getpaseo/paseo'
     runs-on: ubuntu-latest
     steps:
       - name: Require main for manual runs
