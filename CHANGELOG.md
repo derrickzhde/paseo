@@ -1,14 +1,24 @@
 # Changelog
 
-## 0.19.2 - 2026-12-04
+## 0.19.3 - 2026-12-05
 
-- **Fork release integrating upstream v0.19.1:** Includes [upstream v0.19.1](https://github.com/getpaseo/paseo/releases/tag/v0.19.1). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.19.2:** Includes [upstream v0.19.2](https://github.com/getpaseo/paseo/releases/tag/v0.19.2). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Changed
 
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
-- **Math while streaming:** Formulas in a streaming reply stay intact while the new streaming stabilizer closes unfinished Markdown around them.
+- **Codex skills during `/goal` turns:** Follow-ups that pick a Codex skill start a new turn, and other follow-ups still steer into a turn Codex started itself.
+- **Fork CLI checksum:** The Linux release checksum file covers the fork CLI archive used for remote host updates.
+- **Math while streaming:** Formulas in a streaming reply stay intact while the streaming stabilizer closes unfinished Markdown around them.
 - **Session metrics with switchable providers:** Session speed and cache-hit metrics restart with the new provider after a mid-chat provider switch.
+
+## 0.19.2 - 2026-12-05
+
+### Fixed
+
+- Fixed OpenCode v2 skills picked inline, with attachments, or while a turn is running being sent as literal `/skill` text instead of loading the skill ([#12142](https://github.com/getpaseo/paseo/pull/12142))
+- Fixed Codex skills picked inline, with attachments, or while a turn is running not loading ([#12143](https://github.com/getpaseo/paseo/pull/12143))
+- Fixed Desktop image attachments disappearing across multiple windows, tab switches, and queued follow-up sends ([#12082](https://github.com/getpaseo/paseo/pull/12082))
 
 ## 0.19.1 - 2026-12-03
 

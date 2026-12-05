@@ -1,14 +1,24 @@
 # Changelog
 
-## 0.19.2 - 2026-12-04
+## 0.19.3 - 2026-12-05
 
-- **集成上游 v0.19.1 的 Fork 版本：** 包含 [上游 v0.19.1](https://github.com/getpaseo/paseo/releases/tag/v0.19.1)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.19.2 的 Fork 版本：** 包含 [上游 v0.19.2](https://github.com/getpaseo/paseo/releases/tag/v0.19.2)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
 - **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
-- **流式输出中的公式：** 新的流式稳定器补全未结束的 Markdown 时，流式回复中的公式保持完整。
+- **`/goal` 轮次中的 Codex Skill：** 选择 Codex Skill 的后续消息会开始新轮次，其他后续消息仍会引导进 Codex 自行开始的轮次。
+- **Fork CLI 校验和：** Linux 版本的校验和文件包含用于远程主机更新的 fork CLI 压缩包。
+- **流式输出中的公式：** 流式稳定器补全未结束的 Markdown 时，流式回复中的公式保持完整。
 - **可切换提供方的会话指标：** 对话中途切换提供方后，会话速度和缓存命中率改为从新提供方重新统计。
+
+## 0.19.2 - 2026-12-05
+
+### 修复
+
+- 修复 OpenCode v2 中在消息中间、带附件或运行中选择的 Skill 被当作字面 `/skill` 文本发送而未加载的问题 ([#12142](https://github.com/getpaseo/paseo/pull/12142))
+- 修复 Codex 中在消息中间、带附件或运行中选择的 Skill 未加载的问题 ([#12143](https://github.com/getpaseo/paseo/pull/12143))
+- 修复桌面端图片附件在多窗口、切换标签页和排队发送追问消息时丢失的问题 ([#12082](https://github.com/getpaseo/paseo/pull/12082))
 
 ## 0.19.1 - 2026-12-03
 
