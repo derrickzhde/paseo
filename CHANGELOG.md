@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.19.3 - 2026-12-05
+## 0.19.4 - 2026-12-06
 
-- **Fork release integrating upstream v0.19.2:** Includes [upstream v0.19.2](https://github.com/getpaseo/paseo/releases/tag/v0.19.2). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.19.3:** Includes [upstream v0.19.3](https://github.com/getpaseo/paseo/releases/tag/v0.19.3). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Changed
 
@@ -11,6 +11,12 @@
 - **Fork CLI checksum:** The Linux release checksum file covers the fork CLI archive used for remote host updates.
 - **Math while streaming:** Formulas in a streaming reply stay intact while the streaming stabilizer closes unfinished Markdown around them.
 - **Session metrics with switchable providers:** Session speed and cache-hit metrics restart with the new provider after a mid-chat provider switch.
+
+## 0.19.3 - 2026-12-06
+
+### Fixed
+
+- Fixed agents repeatedly waking each other with finish notifications when both wait for each other to finish ([#11969](https://github.com/getpaseo/paseo/pull/11969))
 
 ## 0.19.2 - 2026-12-05
 

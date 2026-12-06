@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.19.3 - 2026-12-05
+## 0.19.4 - 2026-12-06
 
-- **集成上游 v0.19.2 的 Fork 版本：** 包含 [上游 v0.19.2](https://github.com/getpaseo/paseo/releases/tag/v0.19.2)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.19.3 的 Fork 版本：** 包含 [上游 v0.19.3](https://github.com/getpaseo/paseo/releases/tag/v0.19.3)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
@@ -11,6 +11,12 @@
 - **Fork CLI 校验和：** Linux 版本的校验和文件包含用于远程主机更新的 fork CLI 压缩包。
 - **流式输出中的公式：** 流式稳定器补全未结束的 Markdown 时，流式回复中的公式保持完整。
 - **可切换提供方的会话指标：** 对话中途切换提供方后，会话速度和缓存命中率改为从新提供方重新统计。
+
+## 0.19.3 - 2026-12-06
+
+### 修复
+
+- 修复两个 Agent 互相等待对方完成时，完成通知反复唤醒彼此的问题 ([#11969](https://github.com/getpaseo/paseo/pull/11969))
 
 ## 0.19.2 - 2026-12-05
 

@@ -1,3 +1,4 @@
-- Fork release integrating upstream v0.19.2: Includes upstream v0.19.2. Download this fork from GitHub releases.
+Fixed
+- Fixed agents repeatedly waking each other with finish notifications when both wait for each other to finish
 
 Full notes: https://paseo.sh/changelog
