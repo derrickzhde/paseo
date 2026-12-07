@@ -42,13 +42,14 @@ export function useMarkdownSource(
     commandNames?: ReadonlySet<string>;
     forgeReferencePattern?: string;
     destinations?: MarkdownDestinations;
+    adaptMath?: boolean;
   } = {},
   /** Identity of this occurrence's image acquisitions. Defaults to one per call site. */
   occurrence?: string,
 ) {
   const ownOccurrence = useId();
   const occurrenceKey = occurrence ?? ownOccurrence;
-  const { commandNames, forgeReferencePattern, destinations = "host" } = links;
+  const { commandNames, forgeReferencePattern, destinations = "host", adaptMath } = links;
   const httpsOnly = destinations === "https";
   const workspaceRoot = httpsOnly ? undefined : context.workspaceRoot;
   const prepared = useMemo(
@@ -58,8 +59,9 @@ export function useMarkdownSource(
         commandNames,
         forgeReferencePattern,
         destinations,
+        adaptMath,
       }),
-    [text, workspaceRoot, commandNames, forgeReferencePattern, destinations],
+    [text, workspaceRoot, commandNames, forgeReferencePattern, destinations, adaptMath],
   );
   const sources = [...new Set(prepared.images.map((image) => image.source))];
   const acquisitions = sources.map((source) => {

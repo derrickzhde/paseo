@@ -104,3 +104,5 @@ app.json
 .codegraph/
 # Project-local Serena configuration and memories.
 .serena/
+
+!packages/app/gpui/app.json

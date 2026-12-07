@@ -16,8 +16,8 @@ import { parseMarkdown, parseMarkdownSync } from './parseMarkdown';
 import { recognizeTextLinks } from './recognizeTextLinks';
 import { RenderNode } from './renderers';
 import type { ASTNode, RendererCallbacks, RenderCapabilities } from './types';
-import { indexTaskItems, markInlineImages } from './utils';
-import { loadKaTeX } from './katex';
+import { hasMathNode, indexTaskItems, markInlineImages } from './utils';
+import { getLoadedKaTeX, loadKaTeX } from './katex';
 import type { KaTeXInstance } from './katex';
 import { ENRM_TEXT_CLASS, ENRM_SELECTION_BG_VAR } from './globalStyles';
 import { filterNativeOnlyProps } from './nativeProps';
@@ -51,9 +51,8 @@ export const EnrichedMarkdownText = ({
     ast: ASTNode;
     markdown: string;
   } | null>(null);
-  // undefined until KaTeX has been loaded once; null when it is not installed.
-  const [katex, setKatex] = useState<KaTeXInstance | null | undefined>(
-    undefined
+  const [katex, setKatex] = useState<KaTeXInstance | null>(() =>
+    (md4cFlags.latexMath ?? true) ? getLoadedKaTeX() : null
   );
   const [parseError, setParseError] = useState<boolean>(false);
 
@@ -67,6 +66,8 @@ export const EnrichedMarkdownText = ({
     preserveBlankLines = false,
     admonitions = true,
   } = md4cFlags;
+
+  const activeKatex = latexMath ? (katex ?? getLoadedKaTeX()) : null;
 
   // A regex literal in JSX is a new object every render; re-parse only when its text changes.
   const linkRecognitionRef = useRef(linkRecognition);
@@ -120,40 +121,60 @@ export const EnrichedMarkdownText = ({
   ]);
 
   useEffect(() => {
-    if (immediate && (!latexMath || katex !== undefined)) return;
+    if (immediate) {
+      if (
+        !latexMath ||
+        activeKatex ||
+        !immediate.ast ||
+        !hasMathNode(immediate.ast)
+      ) {
+        return;
+      }
+      let cancelled = false;
+      loadKaTeX().then((katexInstance) => {
+        if (!cancelled && katexInstance) {
+          setKatex(katexInstance);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     let cancelled = false;
 
-    const katexPromise = latexMath ? loadKaTeX() : Promise.resolve(null);
+    parseMarkdown(markdown, {
+      underline,
+      latexMath,
+      superscript,
+      subscript,
+      highlight,
+      hardSoftBreaks,
+      preserveBlankLines,
+      admonitions,
+    })
+      .then(async (result) => {
+        if (cancelled) return;
+        indexTaskItems(result);
+        markInlineImages(result);
+        const needsKatex = latexMath && hasMathNode(result);
+        const katexInstance = needsKatex
+          ? (getLoadedKaTeX() ?? (await loadKaTeX()))
+          : getLoadedKaTeX();
+        if (cancelled) return;
 
-    Promise.all([
-      parseMarkdown(markdown, {
-        underline,
-        latexMath,
-        superscript,
-        subscript,
-        highlight,
-        hardSoftBreaks,
-        preserveBlankLines,
-        admonitions,
-      }),
-      katexPromise,
-    ])
-      .then(([result, katexInstance]) => {
-        if (!cancelled) {
-          indexTaskItems(result);
-          markInlineImages(result);
-
-          setParseError(false);
+        setParseError(false);
+        if (katexInstance) {
           setKatex(katexInstance);
-          setParsed({
-            markdown,
-            ast: recognizeTextLinks(
-              result,
-              linkRecognitionRef.current?.text,
-              linkRecognitionRef.current?.inlineCode
-            ),
-          });
         }
+        setParsed({
+          markdown,
+          ast: recognizeTextLinks(
+            result,
+            linkRecognitionRef.current?.text,
+            linkRecognitionRef.current?.inlineCode
+          ),
+        });
       })
       .catch((error) => {
         if (!cancelled) {
@@ -183,7 +204,7 @@ export const EnrichedMarkdownText = ({
     textLinkKey,
     inlineCodeLinkKey,
     immediate,
-    katex,
+    activeKatex,
   ]);
 
   const callbacks = useMemo<RendererCallbacks>(
@@ -204,8 +225,8 @@ export const EnrichedMarkdownText = ({
   );
 
   const capabilities = useMemo<RenderCapabilities>(
-    () => ({ katex: katex ?? null, enableTaskListItemToggle, renderers }),
-    [katex, enableTaskListItemToggle, renderers]
+    () => ({ katex: activeKatex, enableTaskListItemToggle, renderers }),
+    [activeKatex, enableTaskListItemToggle, renderers]
   );
 
   const lastChildStyle = useMemo(

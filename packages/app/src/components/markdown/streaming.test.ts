@@ -3,6 +3,7 @@ import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkd
 import { recognizeTextLinks } from "react-native-enriched-markdown/src/web/recognizeTextLinks";
 import type { ASTNode } from "react-native-enriched-markdown/src/web/types";
 import { describe, expect, it } from "vitest";
+import { adaptMathSource } from "@/utils/markdown-math";
 import { prepareMarkdownSource } from "./source";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import {
@@ -86,9 +87,6 @@ describe("streaming Markdown split", () => {
     "```ts\nconst value = 1;\n```\n",
     "<div>\nbody\n\nmore\n</div>\n",
     "- [x] done\n- [ ] open\n",
-    "$$\nx + y\n\nz\n$$\n\nAfter.\n",
-    "\\[\nx + y\n\nz\n\\]\n\nAfter.\n",
-    "Inline \\(x\n\ny\\)\n\nAfter.\n",
   ])("keeps an unfinished construct together: %s", (block) => {
     const prefix = "Introduction.\n\n";
     const source = prefix + block;
@@ -546,4 +544,142 @@ describe("stabilizeStreamingMarkdown — fences, tables, HTML, and full prefix s
     expect(incremental.stabilize("```ts\nconst x = 1;\n`")).toBe("```ts\nconst x = 1;\n");
     expect(incremental.stabilize("Plain\nCheck `inline")).toBe("Plain\nCheck `inline`");
   }, 20000);
+});
+
+describe("streaming Markdown math safety", () => {
+  it("keeps open multiline $$, \\[, and ```math blocks in the tail without splitting mid-equation", () => {
+    const blocks = ["$$\na = 1\n\nb = 2\n", "\\[\na = 1\n\nb = 2\n", "```math\na = 1\n\nb = 2\n"];
+    for (const openMath of blocks) {
+      const source = `Intro.\n\n${openMath}`;
+      const split = splitOnce(source);
+      expect(split.head).toBe("Intro.\n\n");
+      expect(split.tail).toBe(openMath);
+    }
+
+    // Even after a blank-line $$ or \[ block closes, it stays together until a following block arrives.
+    const closedDollar = "Intro.\n\n$$\na = 1\n\nb = 2\n$$\n";
+    expect(splitOnce(closedDollar)).toEqual({
+      head: "Intro.\n\n",
+      tail: "$$\na = 1\n\nb = 2\n$$\n",
+    });
+    expect(splitOnce(`${closedDollar}\nAfter.\n`)).toEqual({
+      head: closedDollar + "\n",
+      tail: "After.\n",
+    });
+
+    const closedBracket = "Intro.\n\n\\[\na = 1\n\nb = 2\n\\]\n";
+    expect(splitOnce(closedBracket)).toEqual({
+      head: "Intro.\n\n",
+      tail: "Intro.\n\n\\[\na = 1\n\nb = 2\n\\]\n".slice("Intro.\n\n".length),
+    });
+    expect(splitOnce(`${closedBracket}\nAfter.\n`)).toEqual({
+      head: closedBracket + "\n",
+      tail: "After.\n",
+    });
+  });
+
+  it.each([
+    "$$\nx + y\n\nz\n$$",
+    "\\[\nx + y\n\nz\n\\]",
+    "$$x\n\ny$$",
+    "> $$\n> x\n>\n> y\n> $$",
+    "- $$\n  x\n\n  y\n  $$",
+    "1. item\n\n   \\[\n   a\n\n   b\n   \\]",
+    "$$\n\\begin{aligned}\na &= 1\n\nb &= 2\n\\end{aligned}\n$$",
+    "Inline \\(x\n\ny\\) end",
+    "Cost $5 and $$\nx\n\ny\n$$",
+  ])("never seals part of a formula the fork's adapter renders: %s", (body) => {
+    // The renderer adapts each sealed part and the tail on its own.
+    const formulas = (text: string) =>
+      [...adaptMathSource(text, "web").formulas.values()].map((formula) => formula.source);
+    const source = `Intro.\n\n${body}\n\nAfter.\n\nMore.\n`;
+    const splits = streamSplits(source);
+    for (const { text, parts, tail } of splits) {
+      expect([...parts, tail].flatMap(formulas), `prefix ${text.length}`).toEqual(formulas(text));
+    }
+    expect(splits.at(-1)!.tail).toBe("More.\n");
+  });
+
+  it("withholds dangling math openers and partial closers without auto-closing partial TeX", () => {
+    expect(stabilizeStreamingMarkdown("Intro\n\n$$")).toBe("Intro\n\n");
+    expect(stabilizeStreamingMarkdown("Intro\n\n$$\n")).toBe("Intro\n\n");
+    expect(stabilizeStreamingMarkdown("Intro\n\n\\[")).toBe("Intro\n\n");
+    expect(stabilizeStreamingMarkdown("Intro\n\n\\[\n")).toBe("Intro\n\n");
+    expect(stabilizeStreamingMarkdown("Intro\n\n```math")).toBe("Intro\n\n");
+    expect(stabilizeStreamingMarkdown("Intro\n\n```math\n")).toBe("Intro\n\n");
+    expect(stabilizeStreamingMarkdown("Formula: $")).toBe("Formula: ");
+    expect(stabilizeStreamingMarkdown("Formula: \\(")).toBe("Formula: ");
+    // Currency/escaped trailing dollars are not math openers.
+    expect(stabilizeStreamingMarkdown("Price is US$")).toBe("Price is US$");
+    expect(stabilizeStreamingMarkdown("Escaped \\$")).toBe("Escaped \\$");
+
+    // Partial TeX content stays literal and is never auto-closed or mangled by inline emphasis/links.
+    expect(stabilizeStreamingMarkdown("$$\n\\frac{a}{")).toBe("$$\n\\frac{a}{");
+    expect(stabilizeStreamingMarkdown("\\[\n\\frac{a}{")).toBe("\\[\n\\frac{a}{");
+    expect(stabilizeStreamingMarkdown("```math\n\\frac{a}{")).toBe("```math\n\\frac{a}{");
+    expect(stabilizeStreamingMarkdown("Compute $\\alpha + *x")).toBe("Compute $\\alpha + *x");
+    expect(stabilizeStreamingMarkdown("Compute \\(\\alpha + [a")).toBe("Compute \\(\\alpha + [a");
+
+    // Partial closing markers inside open display math are withheld until completed.
+    expect(stabilizeStreamingMarkdown("$$\n\\frac{a}{b}\n$")).toBe("$$\n\\frac{a}{b}\n");
+    expect(stabilizeStreamingMarkdown("\\[\n\\frac{a}{b}\n\\")).toBe("\\[\n\\frac{a}{b}\n");
+
+    // Currency dollars do not suppress emphasis stabilization later on the line.
+    expect(stabilizeStreamingMarkdown("Costs $5 and **bold")).toBe("Costs $5 and **bold**");
+    // Closed inline math protects internal * / _ from emphasis stabilization.
+    expect(stabilizeStreamingMarkdown("Compute $a * b$ and **bold")).toBe(
+      "Compute $a * b$ and **bold**",
+    );
+    expect(stabilizeStreamingMarkdown("Compute \\(a * b\\) and **bold")).toBe(
+      "Compute \\(a * b\\) and **bold**",
+    );
+
+    // An unclosed list-nested fence ends once a non-blank line exits the list container.
+    expect(stabilizeStreamingMarkdown("- ~~~sh\n  echo ok\nOutside\n$$")).toBe(
+      "- ~~~sh\n  echo ok\nOutside\n",
+    );
+    expect(stabilizeStreamingMarkdown("- ~~~sh\n  echo ok\nOutside **bo")).toBe(
+      "- ~~~sh\n  echo ok\nOutside **bo**",
+    );
+    expect(stabilizeStreamingMarkdown("- ```sh\n  echo ok\nOutside **bo")).toBe(
+      "- ```sh\n  echo ok\nOutside **bo**",
+    );
+    expect(stabilizeStreamingMarkdown("- item\n  - ```\n    code\n  back **bo")).toBe(
+      "- item\n  - ```\n    code\n  back **bo**",
+    );
+    // Exiting a deeper quote clears stale list indent so outer quoted code stays open.
+    expect(stabilizeStreamingMarkdown("> > - item\n>\n>   ~~~sh\n> echo **bo")).toBe(
+      "> > - item\n>\n>   ~~~sh\n> echo **bo",
+    );
+  });
+
+  it("maintains incremental stabilizer parity and idempotence across math streaming prefixes", () => {
+    const sample = [
+      "Inline $a * b$ and \\(c_1 + d_2\\).",
+      "",
+      "$$",
+      "x = 1",
+      "",
+      "y = 2",
+      "$$",
+      "",
+      "\\[",
+      "\\int_0^1 x^2\\,dx",
+      "\\]",
+      "",
+      "```math",
+      "\\sum_{i=1}^n i",
+      "```",
+      "",
+      "Done.",
+    ].join("\n");
+
+    const incremental = createStreamingMarkdownStabilizer();
+    for (let end = 0; end <= sample.length; end++) {
+      const prefix = sample.slice(0, end);
+      const stabilized = stabilizeStreamingMarkdown(prefix);
+      expect(incremental.stabilize(prefix), `incremental parity at ${end}`).toBe(stabilized);
+      expect(stabilizeStreamingMarkdown(stabilized), `idempotent at ${end}`).toBe(stabilized);
+    }
+  });
 });
