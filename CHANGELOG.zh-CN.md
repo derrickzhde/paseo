@@ -1,14 +1,20 @@
 # Changelog
 
-## 0.20.1 - 2026-12-07
+## 0.20.2 - 2026-12-07
 
-- **集成上游 v0.20.0 的 Fork 版本：** 包含 [上游 v0.20.0](https://github.com/getpaseo/paseo/releases/tag/v0.20.0)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.20.1 的 Fork 版本：** 包含 [上游 v0.20.1](https://github.com/getpaseo/paseo/releases/tag/v0.20.1)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
 - **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **与上游内置 LaTeX 并存的公式：** 对话继续使用 fork 的公式规则。`\(...\)`、`\[...\]` 和 `$$...$$` 渲染为公式，单个美元符号的文本保持原样，公式可以紧贴文字，网页端复制时保留原始定界符。
 - **Nix 依赖哈希检查：** 与上游一致，CI 在 quality 任务中检查 `nix/npm-deps.hash`，不再使用单独的 Nix Update Hash 工作流。
+
+## 0.20.1 - 2026-12-07
+
+### 修复
+
+- 修复 Docker 安装因已发布包之间的 `zod` 版本不一致而无法列出 Paseo MCP 工具的问题 ([#12399](https://github.com/getpaseo/paseo/pull/12399))
 
 ## 0.20.0 - 2026-12-07
 

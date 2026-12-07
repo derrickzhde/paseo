@@ -1,3 +1,4 @@
-- Fork release integrating upstream v0.20.0: Includes upstream v0.20.0. Download this fork from GitHub releases.
+Fixed
+- Fixed Docker installs failing to list Paseo MCP tools due to mismatched zod versions across published packages
 
 Full notes: https://paseo.sh/changelog
