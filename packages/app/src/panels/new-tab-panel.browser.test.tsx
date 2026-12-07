@@ -13,7 +13,8 @@ import { pluginRegistry } from "@/plugins/registry";
 import { NewTabLauncherProvider } from "@/workspace-tabs/launcher";
 import { newTabPanelRegistration } from "./new-tab-panel";
 
-vi.mock("expo-router", () => ({
+vi.mock("expo-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("expo-router")>()),
   useRouter: () => ({ push: vi.fn() }),
 }));
 

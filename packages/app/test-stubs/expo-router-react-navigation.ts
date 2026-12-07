@@ -24,5 +24,36 @@ const focusContext = React.createContext(true);
 export const NavigationContext = React.createContext(null);
 export const NavigationRouteContext = React.createContext(null);
 
+interface FocusNavigation {
+  isFocused(): boolean;
+  addListener(event: "focus" | "blur", listener: () => void): () => void;
+}
+
 export const useIsFocused = () => React.useContext(focusContext);
-export const useFocusEffect = (_callback: () => void) => {};
+
+// React Navigation's focus semantics when a test provides a navigation object; a no-op otherwise.
+export const useFocusEffect = (effect: () => void | (() => void)) => {
+  const navigation = React.useContext(NavigationContext) as FocusNavigation | null;
+  React.useEffect(() => {
+    if (!navigation) return;
+    let focused = false;
+    let cleanup: void | (() => void);
+    const enter = () => {
+      if (focused) return;
+      focused = true;
+      cleanup = effect();
+    };
+    if (navigation.isFocused()) enter();
+    const unsubscribeFocus = navigation.addListener("focus", enter);
+    const unsubscribeBlur = navigation.addListener("blur", () => {
+      cleanup?.();
+      cleanup = undefined;
+      focused = false;
+    });
+    return () => {
+      cleanup?.();
+      unsubscribeFocus();
+      unsubscribeBlur();
+    };
+  }, [effect, navigation]);
+};

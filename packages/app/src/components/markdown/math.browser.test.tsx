@@ -73,7 +73,7 @@ describe("web KaTeX math rendering", () => {
     flushSync(() => {
       root.render(
         wrapProviders(
-          <MarkdownRenderer text="Costs $5 and $10, or $100/mo, with $PATH and \[1, 2\]." />,
+          <KaTeXMarkdown text="Costs $5 and $10, or $100/mo, with $PATH and \[1, 2\]." />,
         ),
       );
     });
@@ -87,13 +87,23 @@ describe("web KaTeX math rendering", () => {
   });
 
   it("renders the fork's delimiters with MathJax and keeps single-dollar text literal", async () => {
+    const formulaSelector = `[${MARKDOWN_COPY_MATH_SOURCE_ATTRIBUTE}]`;
+    flushSync(() => {
+      root.render(
+        wrapProviders(<MarkdownRenderer text="Costs $5 and $10, or $100/mo, with $PATH." />),
+      );
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(getLoadedKaTeX()).toBeNull();
+    expect(container.querySelector(formulaSelector)).toBeNull();
+    expect(container.textContent).toContain("Costs $5 and $10, or $100/mo, with $PATH.");
+
     flushSync(() => {
       root.render(
         wrapProviders(<MarkdownRenderer text={"Inline $x^2 + 1$, \\(a^2\\)b and:\n\n$$y^2$$"} />),
       );
     });
 
-    const formulaSelector = `[${MARKDOWN_COPY_MATH_SOURCE_ATTRIBUTE}]`;
     await vi.waitFor(() => {
       expect(container.querySelectorAll(`${formulaSelector} svg`).length).toBe(2);
     });
