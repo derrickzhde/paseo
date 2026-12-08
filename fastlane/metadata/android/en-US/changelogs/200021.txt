@@ -1,3 +1,4 @@
-- Fork release integrating upstream v0.20.1: Includes upstream v0.20.1. Download this fork from GitHub releases.
+Fixed
+- Fixed agents in supervised modes (such as Claude auto, default, or acceptEdits) being blocked from creating Pi or cross-provider agents through MCP tools, leaving cross-agent approval to the caller's harness while keeping self-escalation blocked
 
 Full notes: https://paseo.sh/changelog

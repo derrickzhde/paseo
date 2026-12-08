@@ -1,14 +1,20 @@
 # Changelog
 
-## 0.20.2 - 2026-12-07
+## 0.20.3 - 2026-12-08
 
-- **Fork release integrating upstream v0.20.1:** Includes [upstream v0.20.1](https://github.com/getpaseo/paseo/releases/tag/v0.20.1). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.20.2:** Includes [upstream v0.20.2](https://github.com/getpaseo/paseo/releases/tag/v0.20.2). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Changed
 
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **Math with upstream's built-in LaTeX:** Chat keeps the fork's math rules. `\(...\)`, `\[...\]` and `$$...$$` render as formulas, single-dollar text stays literal, a formula can touch a word, and web copies keep the original delimiters.
 - **Nix dependency hash check:** CI checks `nix/npm-deps.hash` in its quality job, as upstream does, and the separate Nix Update Hash workflow is gone.
+
+## 0.20.2 - 2026-12-08
+
+### Fixed
+
+- Fixed agents in supervised modes (such as Claude `auto`, `default`, or `acceptEdits`) being blocked from creating Pi or cross-provider agents through MCP tools, leaving cross-agent approval to the caller's harness while keeping self-escalation blocked ([#12446](https://github.com/getpaseo/paseo/pull/12446))
 
 ## 0.20.1 - 2026-12-07
 
