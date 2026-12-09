@@ -7,6 +7,7 @@
 ### Changed
 
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
+- **Display math with `=` or `-` lines:** A `$$...$$` or `\[...\]` block with a line such as `=`, `-` or `+ c` renders as one formula instead of a heading or a list, matching upstream's fix for its own math rules.
 - **Codex Stop during `/goal` turns:** Stopping a turn Codex started itself, including a second Stop that ends the Codex process, reports the cancel on that turn, as Stop does for a turn you started.
 
 ## 0.20.3 - 2026-12-09

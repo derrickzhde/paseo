@@ -545,12 +545,12 @@ export function markdownMathPlugin(md: MarkdownIt): void {
   md.inline.ruler.before("escape", "math_inline_bracket", parseInlineMathBracket);
   md.inline.ruler.before("escape", "math_inline_dollar", parseInlineMathDollar);
 
-  // Before `paragraph`: standalone `$$` / `\[` blocks should not get folded into
-  // a paragraph when the closing delimiter is on a later line.
-  md.block.ruler.before("paragraph", "math_block_dollar", parseBlockMathDollar, {
+  // Before `lheading`: standalone `$$` / `\[` blocks should not get folded into a
+  // paragraph, or into a setext heading when a body line is "=" or "-" alone.
+  md.block.ruler.before("lheading", "math_block_dollar", parseBlockMathDollar, {
     alt: blockRuleAlt,
   });
-  md.block.ruler.before("paragraph", "math_block_bracket", parseBlockMathBracket, {
+  md.block.ruler.before("lheading", "math_block_bracket", parseBlockMathBracket, {
     alt: blockRuleAlt,
   });
 

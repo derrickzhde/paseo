@@ -37,6 +37,45 @@ it("preserves TeX through source normalization and native restoration", async ()
   });
 });
 
+it("keeps multiline display math whole on native when a body line reads as a Markdown block marker", async () => {
+  // Alone on a line, "=" and "-" underline the lines above as a setext heading; "+ c" starts a list.
+  const body = ["\\underbrace{a}_{F/m}", "=", "\\frac{F}{\\rho V} % force", "-", "b", "+ c"];
+  const expected = "\\underbrace{a}_{F/m} = \\frac{F}{\\rho V} - b + c";
+  const sources = [
+    ["$$", ...body, "$$"].join("\n"),
+    ["\\[", ...body, "\\]"].join("\n"),
+    ["> $$", ...body.map((line) => `> ${line}`), "> $$"].join("\n"),
+  ];
+  for (const source of sources) {
+    const math = adaptMathSource(source, "web");
+    expect(
+      [...math.formulas.values()].map((formula) => formula.source),
+      source,
+    ).toEqual([source.replace(/^> /gm, "")]);
+    const prepared = prepareMarkdownSource(math.markdown, undefined, { adaptMath: false }).render();
+    const tree = await parseMarkdown(restoreNativeMathSource(prepared, math.formulas), {
+      latexMath: true,
+      hardSoftBreaks: true,
+    });
+    const nodes: ASTNode[] = [];
+    const visit = (node: ASTNode) => {
+      nodes.push(node);
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(tree);
+    const formulas = nodes.filter((node) => node.type.startsWith("LatexMath"));
+    expect(
+      formulas.map((node) => node.type),
+      source,
+    ).toEqual(["LatexMathDisplay"]);
+    expect(formulas[0]?.children?.[0]?.content?.trim(), source).toBe(expected);
+    expect(
+      nodes.some((node) => node.type === "Heading" || node.type === "UnorderedList"),
+      source,
+    ).toBe(false);
+  }
+});
+
 it("recognizes complete known commands in inline code", () => {
   const names = new Set(["code-review", "review:fast"]);
   const prepared = prepareMarkdownSource("`/code-review` `/unknown`", undefined, {

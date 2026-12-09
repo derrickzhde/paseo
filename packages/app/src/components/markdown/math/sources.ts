@@ -13,8 +13,19 @@ export function restoreNativeMathSource(
     const formula = formulas.get(id);
     if (!formula) return id;
     // Preserve TeX escapes while keeping raw dollars inside the math span.
-    return formula.tex.replace(/(\\*)\$/g, (match, slashes: string) =>
+    return joinTexLines(formula.tex).replace(/(\\*)\$/g, (match, slashes: string) =>
       slashes.length % 2 === 0 ? `\\${match}` : match,
     );
   });
+}
+
+// md4c reads `$$` math inside a paragraph, so a TeX line such as "=", "- b" or "+ c" would become
+// a setext underline or a list item. TeX reads a line break as a space, and a `%` comment ends there.
+function joinTexLines(tex: string): string {
+  if (!/[\r\n]/.test(tex)) return tex;
+  return tex
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.replace(/(^|[^\\])((?:\\\\)*)%.*$/, "$1$2").trim())
+    .filter(Boolean)
+    .join(" ");
 }
