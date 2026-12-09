@@ -6898,8 +6898,10 @@ describe("Codex app-server provider", () => {
       await session.connect();
       const started = waitForNextEvent(session, "turn_started");
       appServer.startsTurn({ threadId: "thread-1", turnId: "autonomous-turn" });
-      await started;
+      const { turnId } = await started;
+      expect(turnId).toEqual(expect.any(String));
 
+      const canceled = waitForNextEvent(session, "turn_canceled");
       const interrupted = session.interrupt();
       expect(await appServer.waitForRequest("turn/interrupt")).toEqual({
         threadId: "thread-1",
@@ -6907,6 +6909,32 @@ describe("Codex app-server provider", () => {
       });
       appServer.completeTurn({ status: "interrupted" });
       await interrupted;
+      expect(await canceled).toMatchObject({ reason: "interrupted", turnId });
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("second Stop ends an autonomous Codex turn under its turn id", async () => {
+    const appServer = createFakeCodexAppServer();
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      { provider: "codex", sessionId: "thread-1" },
+      createTestLogger(),
+      async () => appServer.child,
+    );
+    try {
+      await session.connect();
+      const started = waitForNextEvent(session, "turn_started");
+      appServer.startsTurn({ threadId: "thread-1", turnId: "autonomous-turn" });
+      const { turnId } = await started;
+
+      const canceled = waitForNextEvent(session, "turn_canceled");
+      const firstStop = session.interrupt();
+      await appServer.waitForRequest("turn/interrupt");
+      await expect(session.forceInterrupt()).resolves.toBeUndefined();
+      await expect(firstStop).resolves.toBeUndefined();
+      expect(await canceled).toMatchObject({ reason: "interrupted", turnId });
     } finally {
       await session.close();
     }

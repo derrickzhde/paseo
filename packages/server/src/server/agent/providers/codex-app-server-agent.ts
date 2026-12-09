@@ -7603,7 +7603,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private finishInterruptedTurn(): void {
-    const turnId = this.activeForegroundTurnId ?? undefined;
+    const turnId = this.activePaseoTurnId ?? undefined;
     const resolveSettlement = this.resolveForegroundSettlement;
     this.settleStreamRetry({ status: "canceled" });
     this.dismissInterruptedAsyncQuestions();
