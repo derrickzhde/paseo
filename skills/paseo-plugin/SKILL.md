@@ -60,6 +60,7 @@ Register these on `client` in `index.client.tsx`. Each returns a remover. `addHe
 | `addAttachmentSource`                           | Outside resources, such as issues, that the user searches and attaches to a prompt                                           | Reference > Add a composer attachment source | `linear`                            |
 | `addSettingsScreen`                             | A settings tab for the plugin under Settings > Plugins                                                                       | Reference > Settings screens                 | `settings`                          |
 | `addTheme`                                      | A light or dark palette under Settings > Appearance                                                                          | Reference > Contribute a theme               | `catppuccin`                        |
+| `addChatFooterItem`                             | Scrolling per-agent cards at the bottom of interactive chats, before turn status and approvals                               | Reference > Chat footer items                | `chat-footer-items`                 |
 | `addTimelineTransformer`, `addTimelineRenderer` | Replacing, splitting, or hiding a built-in timeline item, also while it streams                                              | Reference > Timeline items                   | `inline-thinking`, `timeline-items` |
 
 Examples live in [`plugin-examples/`](https://github.com/getpaseo/paseo/tree/main/plugin-examples).
@@ -182,13 +183,14 @@ Client code runs on desktop, in browsers, and on iOS and Android. A component th
 Before you report a plugin done, run this audit on `client/`. A hit outside `client/web.ts` is a bug.
 
 ```bash
-rg -n "document\.|window\.|localStorage|navigator\.|<[a-z]+[ >]|className=|onClick=" client/
+rg -n "document\.|window\.|localStorage|navigator\.|<(div|span|p|a|button|input|textarea|select|option|form|label|img|svg|path|canvas|video|audio|ul|ol|li|h[1-6]|table|thead|tbody|tr|td|th|section|article|header|footer|main|nav|aside|pre|code|strong|em|br|hr)[ />]|</[a-z]+>|className=|onClick=" client/
 ```
 
 Read and change data through the API that owns it:
 
 - Read cached workspace and agent state with `useWorkspace(id, selector)` and `useAgent(id, selector)`. Select only the fields you render. Do not add an RPC to find the active workspace or agent.
 - Use `usePaseo()` for normal Paseo operations on projects, workspaces, agents, terminals, providers, and daemon configuration. It is the plugin's one client for the selected host. Do not create another client, and release the subscriptions that you open.
+- To wake or message an agent without interrupting an active turn, call `paseo.agents.ref(agentId).send(message, { activeTurnBehavior: "queue" })`. Without `activeTurnBehavior`, non-agent callers such as plugins default to `"interrupt"`. Older hosts without non-agent queue support reject `{ activeTurnBehavior: "queue" }` even when the agent is idle.
 - Use a plugin RPC only for work that Paseo does not do: vendor APIs, credentials, local files, and shell commands.
 - To show an agent's conversation inside plugin UI, render `<AgentChat agentId={id} />` from `/client/ui`. Do not redraw the timeline from fetched timeline items. Pass `composer={{ controls: "none" }}` for a plain message box or `composer={false}` for no composer. Check `typeof AgentChat === "function"` and fall back to `navigation.openAgent` in older apps. See Reference > Agent chat.
 - Use TanStack Query for request state, caching, and mutations.
@@ -414,6 +416,57 @@ function StatusPill({ openPopover }: PluginComposerPillItemProps) {
 
 export default function contribute(client: PluginClientContext) {
   return client.addComposerPillItem({ id: "checks", title: "Checks", Component: StatusPill });
+}
+```
+
+### Add a chat footer item
+
+`addChatFooterItem` mounts a component at the bottom of each interactive scrolling chat on the plugin's host, before Paseo's turn status row and permission cards. It hands your component a raw bounded canvas at the chat column width with no imposed horizontal padding or card chrome. Return `null` when there is nothing to show.
+
+```tsx
+// index.client.tsx
+import {
+  useAgent,
+  type PluginChatFooterItemProps,
+  type PluginClientContext,
+  type PluginScreenProps,
+} from "@getpaseo/plugin/client";
+import { Pressable, Text, View } from "react-native";
+
+function DetailsScreen({ theme, params }: PluginScreenProps) {
+  return (
+    <View style={{ flex: 1, padding: 24, backgroundColor: theme.colors.surface0 }}>
+      <Text style={{ color: theme.colors.foreground }}>Agent {params.agentId ?? "unknown"}</Text>
+    </View>
+  );
+}
+
+function StatusFooter({ agentId, theme, openScreen }: PluginChatFooterItemProps) {
+  const status = useAgent(agentId, (agent) => agent.status);
+  if (status !== "running") return null;
+  return (
+    <View
+      style={{ marginTop: 8, padding: 12, borderRadius: 8, backgroundColor: theme.colors.surface1 }}
+    >
+      <Pressable onPress={() => openScreen({ screenId: "details", params: { agentId } })}>
+        <Text style={{ color: theme.colors.foreground }}>Agent is running</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export default function contribute(client: PluginClientContext) {
+  const stopScreen = client.addScreen({
+    id: "details",
+    title: "Agent details",
+    Component: DetailsScreen,
+  });
+  if (!client.addChatFooterItem) return stopScreen;
+  const stopFooter = client.addChatFooterItem({ id: "status", Component: StatusFooter });
+  return () => {
+    stopFooter();
+    stopScreen();
+  };
 }
 ```
 

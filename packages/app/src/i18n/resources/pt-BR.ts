@@ -2716,6 +2716,7 @@ export const ptBR: TranslationResources = {
       resettingNow: "redefinindo agora",
       resetsIn: "redefine em {{duration}}",
       retryingIn: "Nova tentativa em {{duration}}",
+      deferredRetry: "Limite de taxa · nova tentativa em {{duration}}",
       resetsAtWeekday: "{{weekday}} {{time}}",
       resetsAtDate: "{{date}}, {{time}}",
       limitReached: "Limite atingido",
