@@ -31,6 +31,9 @@ interface FocusNavigation {
 
 export const useIsFocused = () => React.useContext(focusContext);
 
+// The navigation object a test provides; a placeholder otherwise, as in the expo-router stub.
+export const useNavigation = () => React.useContext(NavigationContext) ?? {};
+
 // React Navigation's focus semantics when a test provides a navigation object; a no-op otherwise.
 export const useFocusEffect = (effect: () => void | (() => void)) => {
   const navigation = React.useContext(NavigationContext) as FocusNavigation | null;
