@@ -516,6 +516,7 @@ describe("ClaudeAgentClient.fetchCatalog API model discovery", () => {
         contextWindowMaxTokens: 1_000_000,
         thinkingOptions: expect.arrayContaining([expect.objectContaining({ id: "high" })]),
       });
+      expect(models[1]?.thinkingOptions).toBeUndefined();
       expect(incomplete).toBeUndefined();
       expect(discoverModels).not.toHaveBeenCalled();
       expect(fetch).toHaveBeenCalledTimes(2);
@@ -535,6 +536,28 @@ describe("ClaudeAgentClient.fetchCatalog API model discovery", () => {
       );
     },
   );
+
+  test("gives a gateway model the same thinking levels as a manually configured model", async () => {
+    const id = "glm-5.4";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id }] }));
+    const client = createClient({
+      ANTHROPIC_BASE_URL: "https://gateway.example.test",
+      ANTHROPIC_API_KEY: "fixture-key",
+    });
+
+    const { models } = await client.fetchCatalog(catalogOptions);
+    const configured = client.resolveConfiguredModel({ provider: "claude", id, label: id });
+
+    expect(configured.thinkingOptions?.map((option) => option.id)).toEqual([
+      "low",
+      "medium",
+      "high",
+      "max",
+    ]);
+    expect(models).toEqual([
+      expect.objectContaining({ id, thinkingOptions: configured.thinkingOptions }),
+    ]);
+  });
 
   test.each([
     {

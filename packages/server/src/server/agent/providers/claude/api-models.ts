@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 import { getClaudeManifestModels, normalizeClaudeManifestModelId } from "./model-manifest.js";
+import { resolveConfiguredClaudeModel } from "./models.js";
 
 export const CLAUDE_API_ORIGIN = "https://api.anthropic.com";
 
@@ -36,12 +37,32 @@ function claudeModelsUrl(baseUrl: string): URL {
   return url;
 }
 
+function withApiModelThinkingOptions(
+  model: AgentModelDefinition,
+  manifest: ReadonlyMap<string, AgentModelDefinition>,
+  isGateway: boolean,
+): AgentModelDefinition {
+  const manifestId = normalizeClaudeManifestModelId(model.id);
+  const knownModel = manifest.get(manifestId ?? model.id);
+  if (knownModel?.thinkingOptions) {
+    return {
+      ...model,
+      thinkingOptions: knownModel.thinkingOptions,
+      defaultThinkingOptionId: knownModel.defaultThinkingOptionId,
+    };
+  }
+  // A known ID can be missing from this Claude Code version's manifest.
+  if (isGateway && !knownModel && !manifestId) return resolveConfiguredClaudeModel(model);
+  return model;
+}
+
 export async function fetchClaudeApiModels(
   { baseUrl, authHeaders }: ClaudeModelApiConfig,
   claudeCodeVersion: string | undefined,
   refreshSignal?: AbortSignal,
 ): Promise<AgentModelDefinition[]> {
   const url = claudeModelsUrl(baseUrl);
+  const isGateway = url.origin !== CLAUDE_API_ORIGIN;
   const deadline = AbortSignal.timeout(5_000);
   const signal = refreshSignal ? AbortSignal.any([refreshSignal, deadline]) : deadline;
   const manifest = new Map(
@@ -63,20 +84,14 @@ export async function fetchClaudeApiModels(
     const page = modelPageSchema.parse(await response.json());
     for (const { id, display_name, name, max_input_tokens } of page.data) {
       if (models.has(id)) continue;
-      const knownModel = manifest.get(normalizeClaudeManifestModelId(id) ?? id);
-      models.set(id, {
+      const model: AgentModelDefinition = {
         provider: "claude",
         id,
         label: display_name?.trim() || name?.trim() || id,
         ...(models.size === 0 ? { isDefault: true } : {}),
         ...(max_input_tokens ? { contextWindowMaxTokens: max_input_tokens } : {}),
-        ...(knownModel?.thinkingOptions
-          ? {
-              thinkingOptions: knownModel.thinkingOptions,
-              defaultThinkingOptionId: knownModel.defaultThinkingOptionId,
-            }
-          : {}),
-      });
+      };
+      models.set(id, withApiModelThinkingOptions(model, manifest, isGateway));
     }
     if (!page.has_more) return [...models.values()];
     const cursor = page.last_id;
