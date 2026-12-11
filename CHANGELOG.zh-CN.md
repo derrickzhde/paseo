@@ -1,13 +1,19 @@
 # Changelog
 
-## 0.21.1 - 2026-12-11
+## 0.21.2 - 2026-12-11
 
-- **集成上游 v0.21.0 的 Fork 版本：** 包含 [上游 v0.21.0](https://github.com/getpaseo/paseo/releases/tag/v0.21.0)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.21.1 的 Fork 版本：** 包含 [上游 v0.21.1](https://github.com/getpaseo/paseo/releases/tag/v0.21.1)。由于上游现在使用该版本号，fork 0.21.1 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
 - **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **Claude 网关模型的思考级别：** API 密钥网关列出的、当前 Claude Code 版本不认识的模型，提供与手动配置模型相同的思考级别。
+
+## 0.21.1 - 2026-12-11
+
+### 修复
+
+- 修复在 `0.21.0` 上当 `daemon.listen` 使用非回环主地址时桌面端和本地 CLI 拒绝 daemon 密码（并拦截无密码 daemon）的问题，并在 `local-credential` 被拒绝时回退到显式密码 ([#12990](https://github.com/getpaseo/paseo/pull/12990))
 
 ## 0.21.0 - 2026-12-11
 

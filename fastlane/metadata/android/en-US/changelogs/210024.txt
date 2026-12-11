@@ -1,0 +1,3 @@
+- Fork release integrating upstream v0.21.1: Includes upstream v0.21.1. The fork 0.21.1 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
+
+Full notes: https://paseo.sh/changelog

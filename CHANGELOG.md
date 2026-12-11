@@ -1,13 +1,19 @@
 # Changelog
 
-## 0.21.1 - 2026-12-11
+## 0.21.2 - 2026-12-11
 
-- **Fork release integrating upstream v0.21.0:** Includes [upstream v0.21.0](https://github.com/getpaseo/paseo/releases/tag/v0.21.0). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.21.1:** Includes [upstream v0.21.1](https://github.com/getpaseo/paseo/releases/tag/v0.21.1). The fork 0.21.1 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Changed
 
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **Thinking levels for Claude gateway models:** A model listed by an API-key gateway that this Claude Code version does not know offers the same thinking levels as a model you configure by hand.
+
+## 0.21.1 - 2026-12-11
+
+### Fixed
+
+- Fixed Desktop and local CLI on `0.21.0` rejecting the daemon password (and blocking passwordless daemons) when `daemon.listen` uses a non-loopback primary address, and falling back to an explicit password when `local-credential` is rejected ([#12990](https://github.com/getpaseo/paseo/pull/12990))
 
 ## 0.21.0 - 2026-12-11
 
