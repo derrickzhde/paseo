@@ -122,6 +122,23 @@ function projectUsageScopeKey(agent: ManagedAgent): string | undefined {
   return usageSession ? `${usageSession.sessionKey}:${usageSession.model ?? ""}` : undefined;
 }
 
+function projectAgentStatusAndTurn(
+  agent: ManagedAgent,
+): Pick<AgentSnapshotPayload, "status" | "activeTurn" | "nextTurnPending"> {
+  const status = agent.lifecycle === "idle" && agent.pendingTurnClaim ? "running" : agent.lifecycle;
+  const activeTurn = agent.activeTurnId
+    ? {
+        turnId: agent.activeTurnId,
+        startedAt: agent.activeTurnStartedAt?.toISOString() ?? null,
+      }
+    : null;
+  return {
+    status,
+    activeTurn,
+    ...(agent.pendingTurnClaim ? { nextTurnPending: true } : {}),
+  };
+}
+
 export function toAgentPayload(
   agent: ManagedAgent,
   options?: ProjectionOptions,
@@ -145,13 +162,7 @@ export function toAgentPayload(
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
     lastUserMessageAt: agent.lastUserMessageAt ? agent.lastUserMessageAt.toISOString() : null,
-    status: agent.lifecycle,
-    activeTurn: agent.activeTurnId
-      ? {
-          turnId: agent.activeTurnId,
-          startedAt: agent.activeTurnStartedAt?.toISOString() ?? null,
-        }
-      : null,
+    ...projectAgentStatusAndTurn(agent),
     capabilities: cloneCapabilities(agent.capabilities),
     currentModeId: agent.currentModeId,
     availableModes: cloneAvailableModes(agent.availableModes),
@@ -263,11 +274,17 @@ function buildStoredOptionControls(
   };
 }
 
-function visibleStoredBackgroundWork(
+/** Internal and archived records report no live activity. */
+function visibleStoredActivity(
   record: StoredAgentRecord,
-  summary: AgentSnapshotPayload["backgroundWork"],
-): AgentSnapshotPayload["backgroundWork"] {
-  return record.internal || record.archivedAt ? undefined : summary;
+  activity: Pick<AgentSnapshotPayload, "backgroundWork" | "waitingOn">,
+): Pick<AgentSnapshotPayload, "backgroundWork" | "waitingOn"> {
+  if (record.internal || record.archivedAt) return {};
+  const { backgroundWork, waitingOn } = activity;
+  return {
+    ...(backgroundWork ? { backgroundWork } : {}),
+    ...(waitingOn === undefined ? {} : { waitingOn }),
+  };
 }
 
 export function buildStoredAgentPayload(
@@ -275,6 +292,7 @@ export function buildStoredAgentPayload(
   validProviders: Iterable<AgentProvider>,
   effectiveOptionsFor: EffectiveOptionsResolver,
   backgroundWork?: AgentSnapshotPayload["backgroundWork"],
+  waitingOn?: number,
 ): AgentSnapshotPayload {
   const defaultCapabilities = {
     supportsStreaming: false,
@@ -298,7 +316,6 @@ export function buildStoredAgentPayload(
   const persistence = projectPersistenceHandleForWire(
     buildStoredPersistenceHandle(record, validProviders),
   );
-  const visibleBackgroundWork = visibleStoredBackgroundWork(record, backgroundWork);
 
   return {
     id: record.id,
@@ -316,7 +333,7 @@ export function buildStoredAgentPayload(
     updatedAt: updatedAt.toISOString(),
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     status: record.lastStatus,
-    ...(visibleBackgroundWork ? { backgroundWork: visibleBackgroundWork } : {}),
+    ...visibleStoredActivity(record, { backgroundWork, waitingOn }),
     capabilities: defaultCapabilities,
     currentModeId: record.lastModeId ?? null,
     availableModes: [],
@@ -348,6 +365,7 @@ export function toAgentListItemPayload(agent: AgentSnapshotPayload): AgentListIt
     effectiveThinkingOptionId: agent.effectiveThinkingOptionId,
     status: agent.status,
     ...(agent.backgroundWork ? { backgroundWork: agent.backgroundWork } : {}),
+    ...(agent.waitingOn === undefined ? {} : { waitingOn: agent.waitingOn }),
     cwd: agent.cwd,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
@@ -476,9 +494,7 @@ function buildSerializableConfig(config: AgentSessionConfig): SerializableAgentC
     }
   }
   if (config.toolPolicy) {
-    serializable.toolPolicy = {
-      preapproved: config.toolPolicy.preapproved.map((grant) => ({ ...grant })),
-    };
+    serializable.toolPolicy = structuredClone(config.toolPolicy);
   }
   if (config.systemPrompt) {
     serializable.systemPrompt = config.systemPrompt;

@@ -24,6 +24,7 @@ import { z } from "zod";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { createAgentMcpServer as createAgentMcpServerWithDependencies } from "./mcp-server.js";
+import { WorkspaceInspectPayloadSchema } from "./discovery-projections.js";
 import { PaseoToolInputError } from "./tools/types.js";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { ensureAgentLoaded } from "./agent-loading.js";
@@ -270,6 +271,7 @@ function buildAgentManagerSpies() {
     notifyAgentState: vi.fn(),
     getAgent: vi.fn(),
     getAgentBackgroundWorkSummary: vi.fn().mockReturnValue(undefined),
+    getAgentWaitingOn: vi.fn().mockReturnValue(0),
     listAgents: vi.fn().mockReturnValue([]),
     getTimeline: vi.fn().mockReturnValue([]),
     resumeAgentFromPersistence: vi.fn(),
@@ -994,6 +996,51 @@ describe("bundled Paseo skill", () => {
         ),
       ]);
       expect(documentedInputs.filter((name) => !advertisedNamesAndValues.has(name))).toEqual([]);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("materializes the same profile fields that list_profiles advertises", async () => {
+    const server = await createAgentMcpServer({
+      agentManager: new BoundaryAgentManagerFake() as AgentManager,
+      agentStorage: new BoundaryAgentStorageFake() as AgentStorage,
+      providerSnapshotManager:
+        new BoundaryProviderSnapshotManagerFake() as unknown as ProviderSnapshotManager,
+      logger: createTestLogger(),
+    });
+    const client = await connectInMemoryMcpClient(server);
+
+    try {
+      const skill = await readFile(
+        new URL("../../../../../skills/paseo/SKILL.md", import.meta.url),
+        "utf8",
+      );
+      const section = skill.split("Materialize the selected profile into the call:")[1]!;
+      const bullets = section.split(/\r?\n\r?\n/)[1]!;
+      const fieldNames = (text: string) =>
+        new Set([...text.matchAll(/`([a-zA-Z]+)`/g)].map((match) => match[1]!));
+      const { tools } = await client.listTools();
+      const tool = tools.find((entry) => entry.name === "list_profiles")!;
+      // The description names the fields to copy between "copy its" and "into create_agent".
+      const copyClause = tool.description!.split("copy its")[1]!.split("into create_agent")[0]!;
+      const advertised = [...fieldNames(copyClause)];
+      expect([...fieldNames(bullets)].sort()).toEqual(advertised.sort());
+      // Every `settings.X` destination must be a setting create_agent accepts.
+      const createAgent = tools.find((entry) => entry.name === "create_agent")!;
+      const settingsSchema = (
+        createAgent.inputSchema.properties as Record<
+          string,
+          { properties?: Record<string, unknown> }
+        >
+      ).settings;
+      const accepted = Object.keys(settingsSchema?.properties ?? {});
+      const destinations = [...bullets.matchAll(/`settings\.([a-zA-Z]+)`/g)].map((m) => m[1]!);
+      const mappings = bullets.split(/\r?\n/);
+      expect(mappings).toContain("- copy `systemPrompt` to `settings.systemPrompt`");
+      expect(mappings).toContain("- copy `options` to `settings.features`");
+      for (const destination of destinations) expect(accepted).toContain(destination);
     } finally {
       await client.close();
       await server.close();
@@ -2982,6 +3029,40 @@ describe("create_agent MCP tool", () => {
       hasMore: false,
       workspaces: [expect.objectContaining({ workspaceId: "ws-03" })],
     });
+  });
+
+  it("reports a waiting workspace through inspect_workspace within its declared output", async () => {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    const workspace = createPersistedWorkspaceRecord({
+      workspaceId: "ws-waiting",
+      projectId: "project-1",
+      cwd: REPO_CWD,
+      kind: "worktree",
+      displayName: "feat/waiting",
+      createdAt: "2026-07-17T00:00:00.000Z",
+      updatedAt: "2026-07-17T01:00:00.000Z",
+    });
+    spies.agentManager.listAgents.mockReturnValue([
+      createManagedAgent({ id: "lead", cwd: REPO_CWD, workspaceId: "ws-waiting" }),
+    ]);
+    spies.agentManager.getAgentWaitingOn.mockReturnValue(2);
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      workspaceRegistry: {
+        get: vi.fn(async () => workspace),
+        listActive: vi.fn(async () => [workspace]),
+        upsert: vi.fn(async () => undefined),
+      },
+      logger,
+    });
+    const tool = registeredTool(server, "inspect_workspace");
+
+    const result = await invokeToolWithParsedInput(tool, { workspaceId: "ws-waiting" });
+
+    expect(result.structuredContent).toMatchObject({ status: "waiting" });
+    expect(WorkspaceInspectPayloadSchema.safeParse(result.structuredContent).success).toBe(true);
   });
 
   it("inspects a workspace by explicit id or caller workspace and enforces policy", async () => {
@@ -5831,6 +5912,29 @@ describe("finish notifications for a child that ends its turn with work pending"
     }
   });
 
+  it("a change-request watch does not hold the child's finish notification", async () => {
+    const { workdir, storage, agentManager, server, createChild, parentPrompts } = await setup();
+    try {
+      const child = await createChild(server, "PR Watcher");
+      agentManager.setDaemonBackgroundWork({
+        agentId: child.id,
+        namespace: "change-request-watch",
+        id: "https://github.com/owner/repo/pull/42",
+        kind: "monitor",
+        countsAsRunning: true,
+        description: "owner/repo #42",
+        startedAt: new Date().toISOString(),
+        stop: async () => {},
+      });
+      expect(agentManager.getAgentWaitingOn(child.id)).toBe(1);
+      child.session.finishTurn("Done; watching the PR");
+      await vi.waitFor(() => expect(parentPrompts()).toHaveLength(1));
+      expect(parentPrompts()[0]).toContain(`Agent ${child.id} (PR Watcher) finished.`);
+    } finally {
+      await removeAgentStateDir(agentManager, storage, workdir);
+    }
+  });
+
   it("reports a helper's turn end while it waits on its own child, then its final reply", async () => {
     const context = await setup();
     const { workdir, storage, agentManager, server, createChild, parentPrompts } = context;
@@ -8089,6 +8193,7 @@ describe("agent snapshot MCP serialization", () => {
         spies.agentManager.listAgents.mockReturnValue([agent]);
       }
       spies.agentManager.getAgentBackgroundWorkSummary.mockReturnValue({ count: 1 });
+      spies.agentManager.getAgentWaitingOn.mockReturnValue(3);
 
       const server = await createAgentMcpServer({
         agentManager,
@@ -8103,10 +8208,16 @@ describe("agent snapshot MCP serialization", () => {
 
       expect(status.structuredContent).toEqual({
         status: "idle",
-        snapshot: expect.objectContaining({ status: "idle", backgroundWork: { count: 1 } }),
+        snapshot: expect.objectContaining({
+          status: "idle",
+          backgroundWork: { count: 1 },
+          waitingOn: 3,
+        }),
       });
       expect(list.structuredContent).toEqual({
-        agents: [expect.objectContaining({ agentId: "agent-with-shell", status: "idle" })],
+        agents: [
+          expect.objectContaining({ agentId: "agent-with-shell", status: "idle", waitingOn: 3 }),
+        ],
         totalCount: 1,
         hasMore: false,
       });
