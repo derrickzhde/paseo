@@ -2623,6 +2623,50 @@ export const ko: TranslationResources = {
     },
   },
   providerUsage: {
+    apiSources: "API 소스",
+    apiSourcesEmpty: "아직 API 소스가 없습니다.",
+    apiSourcesLoading: "API 소스를 불러오는 중…",
+    apiSourcesSub2apiHint: "보고된 사용 기간과 달러 할당량 또는 지갑 잔액을 표시합니다.",
+    apiSourcesCodexHint:
+      "API 키로 Codex 형식의 기간별 사용량과 크레딧을 조회할 수 있는 게이트웨이가 필요합니다.",
+    apiSourcesOpenrouterHint:
+      "계정 크레딧을 USD로 표시합니다. 이 OpenRouter API는 기간별 사용량을 제공하지 않습니다.",
+    apiSourcesUnreachable:
+      "사용량 API에 연결할 수 없습니다. URL을 확인하세요. 리디렉션은 차단됩니다.",
+    apiSourcesInvalid: "계정 정보를 확인하세요. 동일한 URL과 키 조합은 한 번만 추가할 수 있습니다.",
+    apiSourcesVm2apiHint: "vm2api 프로토콜 키를 사용하세요. 관리 패널 인증 정보는 입력하지 마세요.",
+    apiSourcesMode: "보고서",
+    apiSourcesQuota: "API 키 한도",
+    apiSourcesUpstream: "업스트림 구독",
+    apiSourcesQuotaHint:
+      "권장 모드입니다. 이 키의 5시간 및 주간 지출 한도와 남은 금액(USD)을 표시합니다.",
+    apiSourcesUpstreamHint:
+      "현재 선택된 업스트림 계정의 5시간 및 주간 사용률과 초기화 시간을 표시합니다. 새로고침 시 계정이 바뀔 수 있습니다.",
+    apiSourcesTemplate: "템플릿",
+    apiSourcesLabel: "계정 레이블(선택)",
+    apiSourcesBaseUrl: "기본 URL",
+    apiSourcesKey: "API 키",
+    apiSourcesEndpoint: "사용량 엔드포인트: {{endpoint}}",
+    apiSourcesAuthorize:
+      "지금과 수동 새로고침할 때마다 API 키를 {{endpoint}}로 보내는 것을 허용합니다.",
+    apiSourcesPrivateFileNotice:
+      "보안 키체인 저장소를 사용할 수 없어 API 키가 비공개 파일에 저장됩니다.",
+    apiSourcesPlaintext: "키체인 암호화 없이 이 API 키를 비공개 파일에 저장하는 데 동의합니다.",
+    apiSourcesRemove: "제거",
+    apiSourcesRemoveTitle: "{{label}}을(를) 제거할까요?",
+    apiSourcesRemoveMessage: "저장된 API 소스가 제거됩니다.",
+    apiSourcesError: "API 소스를 관리할 수 없습니다.",
+    apiSourcesUnsupported: "사용량 엔드포인트가 지원되지 않는 응답을 반환했습니다.",
+    apiSourcesDisabled: "API 소스를 추가하기 전에 사용량 확인을 켜세요.",
+    apiSourcesCredentials: "API 자격 증명이 거부되었습니다.",
+    apiSourcesStorage:
+      "보안 저장소를 사용할 수 없습니다. 비공개 파일 저장에 대한 명시적 동의가 필요합니다.",
+    apiSourcesErrorLabel: "100자 이하로 입력하세요.",
+    apiSourcesErrorBaseUrl:
+      "https:// 주소를 사용하거나 localhost에는 http://를 사용하세요. 쿼리, 자격 증명, 프래그먼트는 포함할 수 없습니다.",
+    apiSourcesErrorKey: "출력 가능한 ASCII 문자 한 줄, 최대 8192자로 입력하세요.",
+    apiSourcesErrorAuthorization: "저장하기 전에 정확한 엔드포인트를 허용하세요.",
+    apiSourcesErrorPlaintext: "저장하기 전에 비공개 파일 저장에 동의하세요.",
     checkUsage: "사용량 확인",
     checkUsageHint: "모든 기기에서 {{host}}에 적용",
     off: "{{host}}의 사용량 확인이 꺼져 있습니다.",

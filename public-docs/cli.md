@@ -46,6 +46,35 @@ Queries use the host's five-minute cache when available. Add `--refresh` to bypa
 
 For OpenRouter, set `OPENROUTER_API_KEY` in the daemon’s environment to show what the key spent today, this week, and this month in UTC. Set `OPENROUTER_MANAGEMENT_KEY` to show the remaining account credits. Each variable adds its own report to the host’s Usage panel and `paseo usage`.
 
+### Add a usage API account
+
+A host administrator can add a gateway account without a plugin under **Usage → Settings → API sources**. Turn on **Check usage**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see. These cards appear in host Usage only.
+
+| Template                 | Example base URL                      | GET route                 | Reported values                                                                                                                                                                            |
+| ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vm2api`                 | `https://gateway.example/v1`          | `/v1/me/quota`            | **API key quota** (recommended default). Shows 5-hour and weekly spending limits and the remaining USD allowance for this managed key. Uncapped limits show spending without a percentage. |
+| `vm2api --mode upstream` | `https://gateway.example/v1`          | `/v1/usage`               | **Upstream plan**. Shows 5-hour and weekly utilization and reset times for the account vm2api currently selects. The account can change on refresh. This endpoint supplies no balance.     |
+| `sub2api`                | `https://gateway.example/v1`          | `/v1/usage`               | Key limits for 5 hours, 1 day or 7 days, plus dollar quota when provided. Other plans can return a wallet balance or weekly subscription limit.                                            |
+| `codex`                  | `https://gateway.example/backend-api` | `/backend-api/wham/usage` | Windows with reported durations and credit balance. Requires a compatible gateway that accepts the key.                                                                                    |
+| `openrouter`             | `https://openrouter.ai/api/v1`        | `/api/v1/credits`         | Account credits in USD with a management key. This route supplies no timed windows.                                                                                                        |
+
+Use a vm2api protocol key. Choose `--template vm2api` for key quota or `--template vm2api --mode upstream` for the upstream subscription. To see both, add the key twice with separate labels and authorize each URL. Each refresh calls only that card’s URL. Paseo does not access the vm2api management panel.
+
+The CLI preserves path prefixes. Omit `--authorize-url` to see the destination in the validation message before providing a key. Use HTTPS except on loopback. Redirects, embedded credentials, query strings and fragments are rejected.
+
+```bash
+paseo usage source add --template sub2api --base-url https://gateway.example/v1 \
+  --label Work --authorize-url https://gateway.example/v1/usage --key-stdin < /path/to/key
+paseo usage source ls
+paseo usage ls
+paseo usage inspect "$REPORT_ID" --refresh
+paseo usage source remove "$SOURCE_ID" --yes
+```
+
+Add checks the response before saving. Missing metrics stay absent. For a different response format, use a [usage plugin](/docs/plugins/reference#usage-sources). The first report stays in memory until you refresh it or restart the host. After a restart, refresh the card to fetch it again. Use the report ID from `usage ls` to refresh, and the source ID from `usage source ls` to remove the saved account.
+
+The host uses the managed connection key storage mechanism with a separate usage file. A key entered here is independent of the key an agent uses. If the host offers only a private plaintext file, saving requires explicit consent in the app or `--allow-private-file` in the CLI.
+
 ### Usage in scripts
 
 ```bash

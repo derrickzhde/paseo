@@ -2635,6 +2635,53 @@ export const ru: TranslationResources = {
     },
   },
   providerUsage: {
+    apiSources: "Источники API",
+    apiSourcesEmpty: "Источников API пока нет.",
+    apiSourcesLoading: "Загрузка источников API…",
+    apiSourcesSub2apiHint: "Показывает доступные периоды, лимиты или баланс кошелька в долларах.",
+    apiSourcesCodexHint:
+      "Нужен шлюз, который принимает ключ API для получения периодов и кредитов в формате Codex.",
+    apiSourcesOpenrouterHint:
+      "Показывает баланс в долларах. Этот API OpenRouter не возвращает периоды.",
+    apiSourcesUnreachable:
+      "Нет доступа к API использования. Проверьте URL. Переадресация запрещена.",
+    apiSourcesInvalid:
+      "Проверьте данные аккаунта. Каждую пару URL и ключа можно добавить только один раз.",
+    apiSourcesVm2apiHint:
+      "Используйте ключ протокола vm2api. Не вводите данные для входа в панель управления.",
+    apiSourcesMode: "Отчёт",
+    apiSourcesQuota: "Лимит ключа",
+    apiSourcesUpstream: "Подписка",
+    apiSourcesQuotaHint:
+      "Рекомендуется. Показывает лимиты расходов за 5 часов и за неделю и остаток в долларах США для этого ключа.",
+    apiSourcesUpstreamHint:
+      "Показывает использование за 5 часов и за неделю и время сброса лимитов выбранного аккаунта провайдера. При обновлении аккаунт может измениться.",
+    apiSourcesTemplate: "Шаблон",
+    apiSourcesLabel: "Метка аккаунта (необязательно)",
+    apiSourcesBaseUrl: "Базовый URL",
+    apiSourcesKey: "Ключ API",
+    apiSourcesEndpoint: "Адрес для данных об использовании: {{endpoint}}",
+    apiSourcesAuthorize:
+      "Я разрешаю отправлять ключ API на {{endpoint}} сейчас и при каждом ручном обновлении.",
+    apiSourcesPrivateFileNotice:
+      "Защищённое хранилище связки ключей недоступно, поэтому ключ будет сохранён в закрытом файле.",
+    apiSourcesPlaintext:
+      "Я согласен сохранить этот ключ API в закрытом файле без шифрования связкой ключей.",
+    apiSourcesRemove: "Удалить",
+    apiSourcesRemoveTitle: "Удалить {{label}}?",
+    apiSourcesRemoveMessage: "Сохранённый источник API будет удалён.",
+    apiSourcesError: "Не удалось управлять источниками API.",
+    apiSourcesUnsupported: "Адрес данных об использовании вернул неподдерживаемый ответ.",
+    apiSourcesDisabled: "Включите учёт использования, прежде чем добавлять источник API.",
+    apiSourcesCredentials: "Учётные данные API отклонены.",
+    apiSourcesStorage:
+      "Защищённое хранилище недоступно; требуется явное согласие на закрытый файл.",
+    apiSourcesErrorLabel: "Не более 100 символов.",
+    apiSourcesErrorBaseUrl:
+      "Укажите адрес https://, либо http:// для localhost, без строки запроса, учётных данных и фрагмента.",
+    apiSourcesErrorKey: "Одна строка печатаемых ASCII-символов, до 8192.",
+    apiSourcesErrorAuthorization: "Разрешите отправку на точный адрес перед сохранением.",
+    apiSourcesErrorPlaintext: "Дайте согласие на хранение в закрытом файле перед сохранением.",
     checkUsage: "Проверять использование",
     checkUsageHint: "Применяется к {{host}} на всех устройствах",
     off: "Проверка использования отключена на {{host}}.",

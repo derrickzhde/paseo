@@ -659,6 +659,7 @@ export interface SessionOptions {
       method: string,
       input: unknown,
     ): import("./plugins/runtime-subscription.js").PluginRuntimeSubscription;
+    managedUsageSources?: import("./plugins/usage-sources/managed.js").ManagedUsageSources;
     listUsageReports(options?: {
       forceRefresh?: boolean;
       reportIds?: string[];
@@ -4008,6 +4009,8 @@ export class Session {
         return this.providerCatalogSession.handleUpdateProviderRequest(msg);
       case "provider.usage.list.request":
         return this.usageSession.handleLegacyList(msg);
+      case "usage.sources.manage.request":
+        return this.usageSession.handleManageSources(msg);
       case "usage.list_reports.request":
         return this.usageSession.handleListReports(msg);
       default:

@@ -750,6 +750,7 @@ async function assemblePaseoDaemon({
     },
   });
 
+  await pluginRuntime.loadManagedUsageSources(config.paseoHome);
   const serverId = getOrCreateServerId(config.paseoHome, { logger });
   const daemonKeyPair = await loadOrCreateDaemonKeyPair(config.paseoHome, logger);
   const managedProcesses = createBootstrapManagedProcessRegistry(config, logger);

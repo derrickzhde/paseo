@@ -2634,6 +2634,54 @@ export const ptBR: TranslationResources = {
     },
   },
   providerUsage: {
+    apiSources: "Fontes de API",
+    apiSourcesEmpty: "Nenhuma fonte de API ainda.",
+    apiSourcesLoading: "Carregando fontes de API…",
+    apiSourcesSub2apiHint:
+      "Mostra os períodos e as cotas ou o saldo em dólares informados pela API.",
+    apiSourcesCodexHint:
+      "Requer um gateway que aceite chave de API para consultar períodos e créditos no formato Codex.",
+    apiSourcesOpenrouterHint:
+      "Mostra créditos em USD. Esta API da OpenRouter não fornece períodos de uso.",
+    apiSourcesUnreachable:
+      "Não foi possível acessar a API de uso. Verifique a URL. Redirecionamentos são bloqueados.",
+    apiSourcesInvalid:
+      "Confira os dados da conta. Cada par de URL e chave só pode ser adicionado uma vez.",
+    apiSourcesVm2apiHint:
+      "Use uma chave de protocolo do vm2api. Não insira credenciais de administração.",
+    apiSourcesMode: "Relatório",
+    apiSourcesQuota: "Cota da chave",
+    apiSourcesUpstream: "Plano de origem",
+    apiSourcesQuotaHint:
+      "Recomendado. Mostra os limites de gastos por 5 horas e por semana e o valor restante em USD para esta chave.",
+    apiSourcesUpstreamHint:
+      "Mostra o uso de 5 horas e semanal e os horários de reinício da conta de origem selecionada. A conta pode mudar ao atualizar.",
+    apiSourcesTemplate: "Modelo",
+    apiSourcesLabel: "Rótulo da conta (opcional)",
+    apiSourcesBaseUrl: "URL base",
+    apiSourcesKey: "Chave de API",
+    apiSourcesEndpoint: "Endpoint de uso: {{endpoint}}",
+    apiSourcesAuthorize:
+      "Autorizo enviar a chave de API para {{endpoint}} agora e em cada atualização manual.",
+    apiSourcesPrivateFileNotice:
+      "O armazenamento seguro do keyring está indisponível, então a chave seria salva em um arquivo privado.",
+    apiSourcesPlaintext:
+      "Concordo em salvar esta chave de API em um arquivo privado sem criptografia do keyring.",
+    apiSourcesRemove: "Remover",
+    apiSourcesRemoveTitle: "Remover {{label}}?",
+    apiSourcesRemoveMessage: "Isso remove a fonte de API salva.",
+    apiSourcesError: "Não foi possível gerenciar as fontes de API.",
+    apiSourcesUnsupported: "O endpoint de uso não retornou uma resposta de uso compatível.",
+    apiSourcesDisabled: "Ative o uso antes de adicionar uma fonte de API.",
+    apiSourcesCredentials: "As credenciais de API foram recusadas.",
+    apiSourcesStorage:
+      "O armazenamento seguro está indisponível; é necessário consentimento explícito para o arquivo privado.",
+    apiSourcesErrorLabel: "Use 100 caracteres ou menos.",
+    apiSourcesErrorBaseUrl:
+      "Use um endereço https://, ou http:// para localhost, sem consulta, credenciais ou fragmento.",
+    apiSourcesErrorKey: "Use uma linha de caracteres ASCII imprimíveis, até 8192.",
+    apiSourcesErrorAuthorization: "Autorize o endpoint exato antes de salvar.",
+    apiSourcesErrorPlaintext: "Consinta o armazenamento em arquivo privado antes de salvar.",
     checkUsage: "Consultar uso",
     checkUsageHint: "Aplica-se a {{host}} em todos os dispositivos",
     off: "O uso está desativado em {{host}}.",

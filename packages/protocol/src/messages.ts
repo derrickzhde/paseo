@@ -3608,6 +3608,90 @@ export const ListProviderFeaturesRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+export const UsageSourceTemplateSchema = z.enum(["sub2api", "codex", "openrouter", "vm2api"]);
+export const Vm2apiUsageModeSchema = z.enum(["quota", "upstream"]);
+export type Vm2apiUsageMode = z.infer<typeof Vm2apiUsageModeSchema>;
+export type UsageSourceTemplate = z.infer<typeof UsageSourceTemplateSchema>;
+
+// The client previews this exact URL. The host derives it independently before accepting a key.
+export function usageSourceEndpoint(
+  template: UsageSourceTemplate,
+  baseUrl: string,
+  vm2apiMode?: Vm2apiUsageMode,
+): string | null {
+  if (vm2apiMode !== undefined && template !== "vm2api") return null;
+  if (!/^https?:\/\//i.test(baseUrl) || /[?#\\\s]/.test(baseUrl)) return null;
+  try {
+    const url = new URL(baseUrl);
+    const local =
+      url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if ((!local && url.protocol !== "https:") || url.username || url.password) return null;
+    let path = url.pathname.replace(/\/+$/, "");
+    if (template === "vm2api") {
+      if (/\/(?:api\/panel|admin)(?:\/|$)/i.test(decodeURIComponent(path))) return null;
+      // A pasted endpoint and a base URL both select only the requested public API route.
+      const prefix = path.replace(/\/v1(?:\/me\/quota|\/usage)?$/, "");
+      url.pathname = prefix + (vm2apiMode === "upstream" ? "/v1/usage" : "/v1/me/quota");
+      return url.toString();
+    }
+    if (template === "openrouter" && url.hostname === "openrouter.ai" && !path) path = "/api";
+    const suffix = { sub2api: "/v1/usage", codex: "/wham/usage", openrouter: "/v1/credits" }[
+      template
+    ];
+    if (!path.endsWith(suffix)) {
+      if (template !== "codex") path = path.replace(/\/v1$/, "");
+      path += suffix;
+    }
+    url.pathname = path;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+const ManagedUsageSourceSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  template: UsageSourceTemplateSchema,
+  vm2apiMode: Vm2apiUsageModeSchema.optional(),
+  endpoint: z.string(),
+});
+export type ManagedUsageSource = z.infer<typeof ManagedUsageSourceSchema>;
+const ManageUsageSourcesActionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("list") }),
+  z.object({
+    kind: z.literal("add"),
+    label: z.string().optional(),
+    template: UsageSourceTemplateSchema,
+    vm2apiMode: Vm2apiUsageModeSchema.optional(),
+    baseUrl: z.string(),
+    authorizedUrl: z.string(),
+    apiKey: z.string(),
+    allowPrivateFile: z.boolean().optional(),
+  }),
+  z.object({ kind: z.literal("remove"), id: z.string() }),
+]);
+export type ManageUsageSourcesAction = z.infer<typeof ManageUsageSourcesActionSchema>;
+
+const ManageUsageSourcesRequestSchema = z.object({
+  type: z.literal("usage.sources.manage.request"),
+  requestId: z.string(),
+  action: ManageUsageSourcesActionSchema,
+});
+const ManageUsageSourcesResponseSchema = z.object({
+  type: z.literal("usage.sources.manage.response"),
+  payload: z.object({
+    requestId: z.string(),
+    error: z.string().nullable(),
+    result: z
+      .object({
+        sources: z.array(ManagedUsageSourceSchema),
+        storage: z.enum(["keyring", "external", "private-file"]),
+      })
+      .nullable(),
+  }),
+});
+
 const connectionFields = {
   id: z.string(),
   label: z.string(),
@@ -4115,6 +4199,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ListProviderModelsRequestMessageSchema,
   ListProviderModesRequestMessageSchema,
   ListProviderFeaturesRequestMessageSchema,
+  ManageUsageSourcesRequestSchema,
   ProviderConnectionsRequestSchema,
   ProviderControlsListRequestMessageSchema,
   ListAvailableProvidersRequestMessageSchema,
@@ -4466,6 +4551,8 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(usageSetting): added in v0.14, remove after 2027-05-01.
         usageSetting: z.boolean().optional(),
         usageSources: z.boolean().optional(),
+        managedUsageSources: z.boolean().optional(),
+        vm2apiUsage: z.boolean().optional(),
         // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.
         agentSessionMetrics: z.boolean().optional(),
         // COMPAT(daemonToolsConfig): added in v0.18.2, remove gate after 2027-06-01.
@@ -8710,6 +8797,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ListProviderModelsResponseMessageSchema,
   ListProviderModesResponseMessageSchema,
   ListProviderFeaturesResponseMessageSchema,
+  ManageUsageSourcesResponseSchema,
   ProviderConnectionsResponseSchema,
   ProviderControlsListResponseMessageSchema,
   ListAvailableProvidersResponseSchema,

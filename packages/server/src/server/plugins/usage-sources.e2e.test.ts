@@ -116,6 +116,310 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+test.skipIf(process.platform === "darwin" || process.platform === "win32")(
+  "managed API usage requires private-file consent before contacting the gateway",
+  async () => {
+    vi.stubEnv("PASEO_PROVIDER_KEY_FILE", undefined);
+    vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", undefined);
+    const daemon = await createTestPaseoDaemon({
+      builtinPlugins: new BuiltinPluginLoader(fixtureRoot, []),
+      pluginsEnabled: false,
+      mcpEnabled: false,
+    });
+    const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+    try {
+      await client.connect();
+      expect(await client.manageUsageSources({ kind: "list" })).toMatchObject({
+        sources: [],
+        storage: "private-file",
+      });
+      await expect(
+        client.manageUsageSources({
+          kind: "add",
+          template: "sub2api",
+          baseUrl: "http://127.0.0.1:9",
+          authorizedUrl: "http://127.0.0.1:9/v1/usage",
+          apiKey: "fixture-consent",
+        }),
+      ).rejects.toThrow("storage");
+      expect((await client.manageUsageSources({ kind: "list" })).sources).toEqual([]);
+    } finally {
+      await client.close();
+      await daemon.close();
+    }
+  },
+);
+
+test("managed API usage accounts are authorized, private, manual and persistent without plugins", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-managed-usage-"));
+  const master = path.join(root, "master");
+  await writeFile(master, Buffer.alloc(32, 7), { mode: 0o600 });
+  vi.stubEnv("PASEO_PROVIDER_KEY_FILE", master);
+  const calls: string[] = [];
+  const server = createServer((req, res) => {
+    calls.push(req.url ?? "");
+    if (req.url === "/redirect/v1/usage") {
+      res.writeHead(302, { location: "/other" });
+      res.end();
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/unknown/v1/usage") {
+      res.end(JSON.stringify({ unknown: req.headers.authorization }));
+      return;
+    }
+    const used = req.headers.authorization === "Bearer fixture-first" ? 1 : 3;
+    res.end(
+      JSON.stringify({
+        mode: "quota_limited",
+        quota: { unit: "USD", limit: 10, used, remaining: 10 - used },
+        rate_limits: [
+          { window: "5h", limit: 10, used },
+          { window: "7d", limit: 20, used },
+        ],
+        message: req.headers.authorization,
+      }),
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("Missing local address");
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const add = {
+    kind: "add",
+    label: "Personal",
+    apiKey: "fixture-first",
+    template: "sub2api",
+    baseUrl,
+    authorizedUrl: baseUrl + "/v1/usage",
+  } as const;
+  const staticDir = path.join(root, "public");
+  await mkdir(staticDir);
+  const options = {
+    paseoHomeRoot: root,
+    staticDir,
+    pluginsEnabled: false,
+    mcpEnabled: false,
+    cleanup: false,
+    builtinPlugins: new BuiltinPluginLoader(fixtureRoot, []),
+  };
+  let daemon = await createTestPaseoDaemon(options);
+  const connect = async () => {
+    const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+    await client.connect();
+    return client;
+  };
+  let client = await connect();
+  try {
+    expect(client.getLastServerInfoMessage()?.features?.managedUsageSources).toBe(true);
+    await expect(client.manageUsageSources({ ...add, authorizedUrl: baseUrl })).rejects.toThrow(
+      "authorization",
+    );
+    await client.patchDaemonConfig({ usage: { enabled: false } });
+    await expect(client.manageUsageSources(add)).rejects.toThrow("disabled");
+    expect(calls).toEqual([]);
+    await client.patchDaemonConfig({ usage: { enabled: true } });
+    for (const suffix of ["/redirect", "/unknown"]) {
+      await expect(
+        client.manageUsageSources({
+          ...add,
+          baseUrl: baseUrl + suffix,
+          authorizedUrl: baseUrl + suffix + "/v1/usage",
+        }),
+      ).rejects.toThrow(suffix === "/unknown" ? "unsupported" : "unreachable");
+    }
+    expect(calls).toEqual(["/redirect/v1/usage", "/unknown/v1/usage"]);
+    const other = { ...add, label: "Work", apiKey: "fixture-second" };
+    await Promise.all([client.manageUsageSources(add), client.manageUsageSources(other)]);
+    const result = await client.manageUsageSources({ kind: "list" });
+    expect(result.sources).toHaveLength(2);
+    const { reports } = await client.listUsageReports();
+    expect(reports).toHaveLength(2);
+    const personal = reports.find((entry) => entry.account.label === "Personal")!;
+    expect(personal).toMatchObject({
+      refresh: "manual",
+      report: {
+        status: "available",
+        windows: [
+          { id: "five_hour", usedPct: 10 },
+          { id: "weekly", usedPct: 5 },
+        ],
+        balances: [{ unit: "usd", remaining: 9 }],
+      },
+    });
+    expect(reports.find((entry) => entry.account.label === "Work")?.report).toMatchObject({
+      balances: [{ remaining: 7 }],
+    });
+    expect(calls).toHaveLength(4);
+    expect(JSON.stringify([result, reports, await client.getDaemonConfig()])).not.toContain(
+      "fixture-",
+    );
+    expect(await readFile(path.join(daemon.paseoHome, "usage-sources.json"), "utf8")).not.toContain(
+      "fixture-",
+    );
+    await client.close();
+    await daemon.close();
+    daemon = await createTestPaseoDaemon(options);
+    client = await connect();
+    const restored = await client.listUsageReports();
+    expect(restored.reports.find((entry) => entry.id === personal.id)?.report.status).toBe(
+      "not_fetched",
+    );
+    expect(calls).toHaveLength(4);
+    expect(
+      (await client.listUsageReports({ forceRefresh: true, reportIds: [personal.id] })).reports[0]
+        ?.report,
+    ).toMatchObject({ balances: [{ remaining: 9 }] });
+    expect(calls).toHaveLength(5);
+    await client.manageUsageSources({
+      kind: "remove",
+      id: result.sources.find((entry) => entry.label === "Personal")!.id,
+    });
+    expect((await client.listUsageReports()).reports.map((item) => item.account.label)).toEqual([
+      "Work",
+    ]);
+    expect(
+      (await client.listUsageReports({ forceRefresh: true, reportIds: [personal.id] })).reports,
+    ).toHaveLength(0);
+    expect(calls).toHaveLength(5);
+  } finally {
+    await client.close();
+    await daemon.close();
+    server.close();
+    server.closeAllConnections();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60000);
+
+test("vm2api modes require separate consent and refresh only their own URL after restart", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-vm2api-"));
+  const master = path.join(root, "master");
+  await writeFile(master, Buffer.alloc(32, 8), { mode: 0o600 });
+  vi.stubEnv("PASEO_PROVIDER_KEY_FILE", master);
+  const calls: string[] = [];
+  const reset = "2027-01-01T00:00:00Z";
+  const server = createServer((req, res) => {
+    calls.push(req.url ?? "");
+    if (req.headers.authorization !== "Bearer fixture-vm2api") {
+      res.writeHead(401).end();
+      return;
+    }
+    const spend = { limit: 20, used: 5, remaining: 15, reset_at: reset };
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/team/v1/me/quota") {
+      res.end(
+        JSON.stringify({
+          object: "api_key_quota",
+          usd: spend,
+          windows: { "5h": spend, "7d": spend },
+          key: { name: req.headers.authorization },
+        }),
+      );
+    } else if (req.url === "/team/v1/usage") {
+      res.end(
+        JSON.stringify({
+          unit: "percent_used",
+          five_hour: { utilization: calls.length, resets_at: reset },
+          seven_day: { utilization: 41, resets_at: reset, status: req.headers.authorization },
+        }),
+      );
+    } else res.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("Missing local address");
+  const baseUrl = `http://127.0.0.1:${addr.port}/team/v1`;
+  const add = {
+    kind: "add",
+    template: "vm2api",
+    label: "Key",
+    baseUrl,
+    apiKey: "fixture-vm2api",
+    authorizedUrl: baseUrl + "/me/quota",
+  } as const;
+  const start = async () => {
+    const daemon = await createTestPaseoDaemon({
+      paseoHomeRoot: root,
+      pluginsEnabled: false,
+      mcpEnabled: false,
+      cleanup: false,
+      builtinPlugins: new BuiltinPluginLoader(fixtureRoot, []),
+    });
+    const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+    await client.connect();
+    return { daemon, client };
+  };
+  let { daemon, client } = await start();
+  try {
+    expect(client.getLastServerInfoMessage()?.features?.vm2apiUsage).toBe(true);
+    await expect(client.manageUsageSources({ ...add, vm2apiMode: "upstream" })).rejects.toThrow(
+      "authorization",
+    );
+    await expect(
+      client.manageUsageSources({
+        ...add,
+        template: "sub2api",
+        vm2apiMode: "upstream",
+        authorizedUrl: baseUrl + "/usage",
+      }),
+    ).rejects.toThrow("invalid");
+    expect(calls).toEqual([]);
+    await client.manageUsageSources(add);
+    const added = await client.manageUsageSources({
+      ...add,
+      label: "Plan",
+      vm2apiMode: "upstream",
+      authorizedUrl: baseUrl + "/usage",
+    });
+    expect(added.sources).toMatchObject([
+      { template: "vm2api", vm2apiMode: "quota", endpoint: add.authorizedUrl },
+      { template: "vm2api", vm2apiMode: "upstream", endpoint: baseUrl + "/usage" },
+    ]);
+    const { reports } = await client.listUsageReports();
+    const plan = reports.find((entry) => entry.account.label === "Plan")!;
+    expect(plan).toMatchObject({
+      refresh: "manual",
+      report: {
+        windows: [
+          { id: "five_hour", usedPct: 2, resetsAt: reset },
+          { id: "weekly", usedPct: 41 },
+        ],
+        balances: [],
+      },
+    });
+    expect(reports.find((entry) => entry.account.label === "Key")?.report).toMatchObject({
+      windows: [{ usedPct: 25 }, { usedPct: 25 }],
+      balances: [{ remaining: 15, unit: "usd" }],
+    });
+    expect(JSON.stringify([added, reports])).not.toContain("fixture-vm2api");
+    expect(await readFile(path.join(daemon.paseoHome, "usage-sources.json"), "utf8")).not.toContain(
+      "fixture-vm2api",
+    );
+    await client.close();
+    await daemon.close();
+    ({ daemon, client } = await start());
+    expect(await client.manageUsageSources({ kind: "list" })).toEqual(added);
+    expect((await client.listUsageReports()).reports.map((r) => r.report.status)).toEqual([
+      "not_fetched",
+      "not_fetched",
+    ]);
+    expect(calls).toEqual(["/team/v1/me/quota", "/team/v1/usage"]);
+    const refreshed = await client.listUsageReports({ forceRefresh: true, reportIds: [plan.id] });
+    expect(refreshed.reports).toMatchObject([
+      { report: { windows: [{ usedPct: 3 }, { usedPct: 41 }], balances: [] } },
+    ]);
+    expect(calls).toEqual(["/team/v1/me/quota", "/team/v1/usage", "/team/v1/usage"]);
+  } finally {
+    await client.close();
+    await daemon.close();
+    server.close();
+    server.closeAllConnections();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60000);
+
 test("lists built-in and subprocess usage; validates input and isolates fetch errors", async () => {
   const daemon = await createTestPaseoDaemon({
     daemonVersion: "0.9.2",

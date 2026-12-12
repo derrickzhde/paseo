@@ -2619,6 +2619,54 @@ export const ja: TranslationResources = {
     },
   },
   providerUsage: {
+    apiSources: "API ソース",
+    apiSourcesEmpty: "API ソースはまだありません。",
+    apiSourcesLoading: "API ソースを読み込んでいます…",
+    apiSourcesSub2apiHint:
+      "返された期間別の使用量とドル建ての上限またはウォレット残高を表示します。",
+    apiSourcesCodexHint:
+      "API キーで Codex 形式の期間別使用量とクレジットを取得できるゲートウェイが必要です。",
+    apiSourcesOpenrouterHint:
+      "米ドルのクレジットを表示します。この OpenRouter API は期間別使用量を返しません。",
+    apiSourcesUnreachable:
+      "使用量 API に接続できません。URL を確認してください。リダイレクトは無効です。",
+    apiSourcesInvalid:
+      "アカウント情報を確認してください。同じ URL とキーの組み合わせは一度だけ追加できます。",
+    apiSourcesVm2apiHint:
+      "vm2api のプロトコルキーを使用してください。管理画面の認証情報は入力しないでください。",
+    apiSourcesMode: "レポート",
+    apiSourcesQuota: "API キーの上限",
+    apiSourcesUpstream: "上流のプラン",
+    apiSourcesQuotaHint:
+      "推奨。このキーの 5 時間と 1 週間の利用上限額と、ドル建ての残額を表示します。",
+    apiSourcesUpstreamHint:
+      "選択中の上流アカウントの 5 時間と 1 週間の使用率とリセット時刻を表示します。更新時にアカウントが変わることがあります。",
+    apiSourcesTemplate: "テンプレート",
+    apiSourcesLabel: "アカウントのラベル（任意）",
+    apiSourcesBaseUrl: "ベース URL",
+    apiSourcesKey: "API キー",
+    apiSourcesEndpoint: "使用量エンドポイント: {{endpoint}}",
+    apiSourcesAuthorize:
+      "今すぐ、および手動更新のたびに、API キーを {{endpoint}} へ送信することを許可します。",
+    apiSourcesPrivateFileNotice:
+      "安全なキーチェーン保存が使えないため、API キーはプライベートファイルに保存されます。",
+    apiSourcesPlaintext:
+      "キーチェーンで暗号化せず、この API キーをプライベートファイルに保存することに同意します。",
+    apiSourcesRemove: "削除",
+    apiSourcesRemoveTitle: "{{label}} を削除しますか？",
+    apiSourcesRemoveMessage: "保存済みの API ソースを削除します。",
+    apiSourcesError: "API ソースを管理できません。",
+    apiSourcesUnsupported: "使用量エンドポイントが対応していない応答を返しました。",
+    apiSourcesDisabled: "API ソースを追加する前に使用量チェックをオンにしてください。",
+    apiSourcesCredentials: "API 認証情報が拒否されました。",
+    apiSourcesStorage:
+      "安全なストレージが利用できません。プライベートファイルへの明示的な同意が必要です。",
+    apiSourcesErrorLabel: "100 文字以内にしてください。",
+    apiSourcesErrorBaseUrl:
+      "https:// のアドレス、またはローカルホスト用の http:// を使用し、クエリ、認証情報、フラグメントは含めないでください。",
+    apiSourcesErrorKey: "印字可能な ASCII 文字の 1 行、8192 文字以内にしてください。",
+    apiSourcesErrorAuthorization: "保存する前に正確なエンドポイントを許可してください。",
+    apiSourcesErrorPlaintext: "保存する前にプライベートファイルへの保存に同意してください。",
     checkUsage: "使用状況を確認",
     checkUsageHint: "すべてのデバイスで {{host}} に適用",
     off: "{{host}} の使用状況確認はオフです。",

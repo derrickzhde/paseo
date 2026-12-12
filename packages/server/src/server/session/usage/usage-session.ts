@@ -1,3 +1,4 @@
+import { UsageSourceError, type ManagedUsageSources } from "../../plugins/usage-sources/managed.js";
 import type { ListUsageReportsOptions } from "../../plugins/usage-sources/index.js";
 import type pino from "pino";
 import type { ProviderUsage, UsageReportEntry } from "@getpaseo/protocol/messages";
@@ -6,6 +7,7 @@ import type { SessionInboundMessage, SessionOutboundMessage } from "../../messag
 export interface UsageSessionOptions {
   emit(message: SessionOutboundMessage): void;
   runtime?: {
+    managedUsageSources?: Pick<ManagedUsageSources, "manage">;
     listUsageReports(options: ListUsageReportsOptions): Promise<UsageReportEntry[]>;
     listLegacyUsage(): Promise<{ fetchedAt: string; providers: ProviderUsage[] }>;
   };
@@ -15,6 +17,30 @@ export interface UsageSessionOptions {
 
 export class UsageSession {
   constructor(private readonly options: UsageSessionOptions) {}
+
+  async handleManageSources({
+    action,
+    requestId,
+  }: Extract<SessionInboundMessage, { type: "usage.sources.manage.request" }>): Promise<void> {
+    try {
+      const store = this.options.runtime?.managedUsageSources;
+      if (!store) throw new UsageSourceError("storage");
+      const result = await store.manage(action);
+      this.options.emit({
+        type: "usage.sources.manage.response",
+        payload: { requestId, result, error: null },
+      });
+    } catch (error) {
+      this.options.emit({
+        type: "usage.sources.manage.response",
+        payload: {
+          requestId,
+          result: null,
+          error: error instanceof UsageSourceError ? error.code : "storage",
+        },
+      });
+    }
+  }
 
   async handleListReports(
     msg: Extract<SessionInboundMessage, { type: "usage.list_reports.request" }>,

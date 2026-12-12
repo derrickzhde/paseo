@@ -2625,6 +2625,50 @@ export const en = {
     },
   },
   providerUsage: {
+    apiSources: "API sources",
+    apiSourcesEmpty: "No API sources yet.",
+    apiSourcesLoading: "Loading API sources…",
+    apiSourcesSub2apiHint: "Shows reported time windows and dollar quotas or wallet balances.",
+    apiSourcesCodexHint:
+      "Requires a gateway that accepts an API key for Codex-style usage windows and credits.",
+    apiSourcesOpenrouterHint:
+      "Shows account credits in USD. OpenRouter provides no time windows here.",
+    apiSourcesUnreachable:
+      "Could not reach the usage endpoint. Check the URL. Redirects are blocked.",
+    apiSourcesInvalid: "Check the account details. Each endpoint and key pair can be added once.",
+    apiSourcesVm2apiHint: "Use a vm2api protocol key. Keep management credentials separate.",
+    apiSourcesMode: "Report",
+    apiSourcesQuota: "API key quota",
+    apiSourcesUpstream: "Upstream plan",
+    apiSourcesQuotaHint:
+      "Recommended. Shows 5-hour and weekly spending limits and the remaining USD allowance for this key.",
+    apiSourcesUpstreamHint:
+      "Shows 5-hour and weekly usage and reset times for the selected upstream account. The account can change on refresh.",
+    apiSourcesTemplate: "Template",
+    apiSourcesLabel: "Account label (optional)",
+    apiSourcesBaseUrl: "Base URL",
+    apiSourcesKey: "API key",
+    apiSourcesEndpoint: "Usage endpoint: {{endpoint}}",
+    apiSourcesAuthorize:
+      "I authorize sending the API key to {{endpoint}} now and on manual refresh.",
+    apiSourcesPrivateFileNotice:
+      "Secure keyring storage is unavailable, so the key would be stored in a private file.",
+    apiSourcesPlaintext:
+      "I consent to storing this API key in a private file without keyring encryption.",
+    apiSourcesRemove: "Remove",
+    apiSourcesRemoveTitle: "Remove {{label}}?",
+    apiSourcesRemoveMessage: "This removes the saved API source.",
+    apiSourcesError: "Unable to manage API sources.",
+    apiSourcesUnsupported: "The usage endpoint did not return a supported usage response.",
+    apiSourcesDisabled: "Turn on usage before adding an API source.",
+    apiSourcesCredentials: "The API credentials were rejected.",
+    apiSourcesStorage: "Secure storage is unavailable; explicit private-file consent is required.",
+    apiSourcesErrorLabel: "Use 100 characters or fewer.",
+    apiSourcesErrorBaseUrl:
+      "Use an https:// address, or http:// for localhost, with no query, credentials or fragment.",
+    apiSourcesErrorKey: "Use one line of printable ASCII characters, up to 8192.",
+    apiSourcesErrorAuthorization: "Authorize the exact endpoint before saving.",
+    apiSourcesErrorPlaintext: "Consent to private-file storage before saving.",
     checkUsage: "Check usage",
     checkUsageHint: "Applies to {{host}} on every device",
     off: "Usage is off on {{host}}.",

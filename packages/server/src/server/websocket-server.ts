@@ -2518,6 +2518,9 @@ export class VoiceAssistantWebSocketServer {
     const machineKind = getCachedHostMachineKind();
     const session = connection.session;
     const passwordStatus = this.passwordStore.getStatus();
+    const managedUsageSources =
+      session.getPermissions().includes("daemon.manage") &&
+      !!this.pluginRuntime?.managedUsageSources;
     return {
       status: "server_info",
       protocolVersion: WS_PROTOCOL_VERSION,
@@ -2540,6 +2543,8 @@ export class VoiceAssistantWebSocketServer {
         relayProtectedSecurity: true,
         usageSetting: true,
         usageSources: true,
+        managedUsageSources,
+        vm2apiUsage: managedUsageSources,
         // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.
         agentSessionMetrics: true,
         // COMPAT(daemonToolsConfig): added in v0.18.2, remove gate after 2027-06-01.

@@ -42,6 +42,7 @@ import {
   UsageSourceRegistry,
 } from "./usage-sources/index.js";
 import type { UsageReportEntry } from "@getpaseo/protocol/messages";
+import { ManagedUsageSources } from "./usage-sources/managed.js";
 
 const BUILTIN_PROVIDER_ID_SET: ReadonlySet<string> = new Set(BUILTIN_PROVIDER_IDS);
 
@@ -124,6 +125,20 @@ export class PluginService {
   private readonly listeners = new Set<(pluginId: string) => void>();
   private readonly providers = new Map<string, ProviderRegistration>();
   private readonly usageSources: UsageSourceRegistry;
+  managedUsageSources?: ManagedUsageSources;
+
+  async loadManagedUsageSources(home: string) {
+    try {
+      this.managedUsageSources = await ManagedUsageSources.open(
+        home,
+        this.usageSources,
+        () => this.configStore.get().usage?.enabled !== false,
+      );
+    } catch {
+      this.logger.error("Cannot open usage sources. Check the host credential store.");
+    }
+  }
+
   private readonly usageSourceIdsByPlugin = new Map<string, string[]>();
   private readonly tunnelManager: TunnelManager | null;
   private readonly tunnelProviderIdsByPlugin = new Map<string, string[]>();

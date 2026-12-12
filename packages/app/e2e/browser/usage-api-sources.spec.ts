@@ -1,0 +1,209 @@
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test as baseTest } from "../support/fixtures";
+import { gotoAppShell } from "../support/helpers/app";
+import { openPhoneMoreSheet } from "../support/helpers/phone-sidebar";
+import { seedSidebarFooterPreferences } from "../support/helpers/sidebar-nav-settings";
+import {
+  openCompactSidebar,
+  openUsageFromItem,
+  openUsageOptions,
+  closeUsageOptions,
+  usageModal,
+} from "../support/helpers/usage-sidebar-item";
+
+const test = baseTest.extend({
+  e2eDaemonEnvironment: [
+    async ({ browserName: _browserName }, provide) => {
+      const home = await mkdtemp(path.join(tmpdir(), "paseo-test-usage-"));
+      const key = path.join(home, "master");
+      try {
+        await writeFile(key, randomBytes(32), { mode: 0o600 });
+        await provide({
+          HOME: home,
+          CODEX_HOME: path.join(home, "codex"),
+          CLAUDE_CONFIG_DIR: path.join(home, "claude"),
+          PASEO_PROVIDER_KEY_FILE: key,
+        });
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+    { scope: "worker" },
+  ],
+});
+
+for (const { width, mode } of [
+  { width: 1280, mode: "sub2api" },
+  { width: 390, mode: "sub2api" },
+  { width: 1280, mode: "quota" },
+  { width: 390, mode: "quota" },
+  { width: 1280, mode: "upstream" },
+  { width: 390, mode: "upstream" },
+] as const) {
+  test(`add, refresh and remove the ${mode} usage source at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(100_000);
+    const calls: string[] = [];
+    const server = createServer((req, res) => {
+      calls.push(req.url ?? "");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (req.url === "/first/v1/usage") {
+        res.end(JSON.stringify({ error: req.headers.authorization }));
+        return;
+      }
+      const spent = calls.length === 2 ? 3 : 6;
+      if (req.url === "/team/v1/me/quota") {
+        res.end(
+          JSON.stringify({
+            object: "api_key_quota",
+            usd: { limit: 20, used: 4, remaining: 16 },
+            windows: {
+              "5h": { used: spent, limit: 10, remaining: 10 - spent },
+              "7d": { used: 8, limit: 20, remaining: 12 },
+            },
+          }),
+        );
+        return;
+      }
+      if (mode === "upstream") {
+        res.end(
+          JSON.stringify({
+            unit: "percent_used",
+            five_hour: {
+              utilization: spent * 10,
+              resets_at: new Date(Date.now() + 7_200_000).toISOString(),
+            },
+            seven_day: {
+              utilization: 40,
+              resets_at: new Date(Date.now() + 345_600_000).toISOString(),
+            },
+          }),
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          mode: "quota_limited",
+          rate_limits: [
+            { window: "5h", used: spent, limit: 10 },
+            { window: "7d", used: 4, limit: 10 },
+          ],
+          quota: { unit: "USD", used: 4, limit: 20, remaining: 16 },
+        }),
+      );
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing test server address");
+    const base = `http://127.0.0.1:${address.port}`;
+    const account = `Gateway ${mode} ${width}`;
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({
+        reducedMotion: "reduce",
+        colorScheme: width === 390 ? "dark" : "light",
+      });
+      await seedSidebarFooterPreferences(page, [{ key: "usage", visible: true }]);
+      await gotoAppShell(page);
+      if (width === 390) {
+        await openCompactSidebar(page);
+        await openPhoneMoreSheet(page);
+      }
+      await openUsageFromItem(page);
+      const manage = async () => {
+        await openUsageOptions(page);
+        await page.getByTestId("usage-options-api-sources").click();
+      };
+      await manage();
+      const url = page.getByTestId("usage-api-source-base-url");
+      const key = page.getByTestId("usage-api-source-key");
+      const save = page.getByTestId("usage-api-source-save");
+      const authorize = page.getByTestId("usage-api-source-authorize");
+      await page.getByTestId("usage-api-source-label").fill(account);
+      await url.fill(base + "/first");
+      await expect(key).toHaveAttribute("type", "password");
+      await key.fill("fixture-example-only");
+      await expect(save).toBeDisabled();
+      await authorize.click();
+      await expect(save).toBeEnabled();
+      expect(calls).toEqual([]);
+      await save.click();
+      const problem = page.getByTestId("usage-api-source-error");
+      await expect(problem).toContainText("supported usage response");
+      await expect(problem).not.toContainText("fixture-example-only");
+      await url.fill(base + "/team");
+      await expect(save).toBeDisabled();
+      await expect(authorize).toContainText(base + "/team/v1/usage");
+      expect(calls).toEqual(["/first/v1/usage"]);
+      if (mode !== "sub2api") {
+        await page.getByTestId("usage-api-source-vm2api").click();
+        await expect(authorize).toContainText(base + "/team/v1/me/quota");
+        await expect(page.getByText(/Recommended\. Shows 5-hour/)).toBeAttached();
+        await url.fill(base + "/api/panel");
+        await expect(authorize).toHaveCount(0);
+        await expect(save).toBeDisabled();
+        await url.fill(base + "/team");
+        await authorize.click();
+        await expect(save).toBeEnabled();
+        await page.getByTestId("usage-api-source-upstream").click();
+        await expect(save).toBeDisabled();
+        await expect(authorize).toContainText(base + "/team/v1/usage");
+        await expect(page.getByText(/account can change on refresh/)).toBeAttached();
+        if (mode === "quota") {
+          await page.getByTestId("usage-api-source-quota").click();
+          await expect(authorize).toContainText(base + "/team/v1/me/quota");
+        }
+        await page.getByTestId("usage-api-source-template").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath("mode.png") });
+      }
+      await authorize.press("Space");
+      await expect(save).toBeEnabled();
+      await page.screenshot({ path: testInfo.outputPath("authorize.png") });
+      await save.click();
+      await expect(key).toHaveValue("");
+      await expect(page.getByText(account, { exact: true }).first()).toBeAttached();
+      await closeUsageOptions(page);
+      const card = usageModal(page)
+        .locator('[data-testid^="usage-report-managed."]')
+        .filter({ hasText: account });
+      await expect(card).toBeVisible();
+      await expect(card).toContainText("30%");
+      await expect(card).toContainText("40%");
+      if (mode === "upstream") {
+        await expect(card).toContainText("vm2api");
+        await expect(card).not.toContainText("$");
+        await expect(card).toContainText(/resets/i);
+      } else {
+        await expect(card).toContainText("$");
+        if (mode === "quota") {
+          await expect(card).toContainText("$3.00 / $10.00");
+          await expect(card).toContainText("$8.00 / $20.00");
+          await expect(card).toContainText("$16.00");
+        }
+      }
+      await page.screenshot({ path: testInfo.outputPath("report.png") });
+      const route = mode === "quota" ? "/team/v1/me/quota" : "/team/v1/usage";
+      expect(calls).toEqual(["/first/v1/usage", route]);
+      await card.getByTestId("usage-refresh").click();
+      await expect(card).toContainText("60%");
+      await manage();
+      await expect(key).toHaveValue("");
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+      await closeUsageOptions(page);
+      await expect(card).toHaveCount(0);
+      expect(calls).toEqual(["/first/v1/usage", route, route]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+}

@@ -30,11 +30,14 @@ import { hasHostChoice, type UsageHostSelection } from "./hosts";
 import type { UsageDisplayAs } from "./preferences";
 import { UsageSourceIcon } from "./source-icon";
 import type { UsageReportEntry } from "./types";
+import { useHostFeature } from "@/runtime/host-features";
+import { ApiSourcesPage } from "./api-sources";
 
 const ThemedSettings = withUnistyles(Settings);
 
 const HOST_PAGE = "host";
 const SOURCES_PAGE = "sources";
+const API_SOURCES_PAGE = "api-sources";
 
 /**
  * The shared usage preferences, opened from a cog as a popover or compact sheet. Host and Sources
@@ -72,6 +75,7 @@ export function UsageOptions({
   const display = providedDisplay ?? fallbackDisplay;
   const { inSidebar, setInSidebar } = useUsageInSidebar();
   const hostChoice = hasHostChoice(hostSelection) ? hostSelection : null;
+  const supportsManagedSources = useHostFeature(serverId, "managedUsageSources");
   const arrangedReports = useMemo(() => display.arrange(reports), [display, reports]);
   const hasSources = arrangedReports.length > 0;
   const shownCount = useMemo(
@@ -94,9 +98,17 @@ export function UsageOptions({
         content: <UsageSourcesPage reports={arrangedReports} display={display} />,
       });
     }
+    if (serverId && supportsManagedSources)
+      definitions.push({
+        id: API_SOURCES_PAGE,
+        hoverIntent: false,
+        scrollable: true,
+        title: t("providerUsage.apiSources"),
+        content: <ApiSourcesPage key={serverId} serverId={serverId} />,
+      });
     return definitions.length > 0 ? definitions : undefined;
-  }, [arrangedReports, display, hasSources, hostChoice, t]);
-  const hasSubTriggers = Boolean(hostChoice || hasSources);
+  }, [arrangedReports, display, hasSources, hostChoice, serverId, supportsManagedSources, t]);
+  const hasSubTriggers = Boolean(hostChoice || hasSources || (serverId && supportsManagedSources));
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <ToolbarButton
@@ -133,6 +145,11 @@ export function UsageOptions({
             testID="usage-options-sources"
           >
             {t("providerUsage.sources")}
+          </DropdownMenuSubTrigger>
+        ) : null}
+        {serverId && supportsManagedSources ? (
+          <DropdownMenuSubTrigger id={API_SOURCES_PAGE} testID="usage-options-api-sources">
+            {t("providerUsage.apiSources")}
           </DropdownMenuSubTrigger>
         ) : null}
         <View

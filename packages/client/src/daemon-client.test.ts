@@ -10036,6 +10036,45 @@ test.each([
   expect(supportsUsageReports(features)).toBe(expected);
 });
 
+test.each([false, true])(
+  "blocks usage keys without a supported host and private transport (capability=%s)",
+  async (managedUsageSources) => {
+    const mock = createMockTransport();
+    const client = new DaemonClient({
+      url: "ws://remote.example.test",
+      clientId: "clsk_unit_test",
+      logger: createMockLogger(),
+      reconnect: { enabled: false },
+      transportFactory: () => mock.transport,
+    });
+    clients.push(client);
+    const connected = client.connect();
+    mock.triggerOpen({ features: { usageSources: true, managedUsageSources } });
+    await connected;
+    await expect(
+      client.manageUsageSources({
+        kind: "add",
+        template: "sub2api",
+        baseUrl: "https://gateway.example",
+        authorizedUrl: "https://gateway.example/v1/usage",
+        apiKey: "synthetic-only",
+      }),
+    ).rejects.toThrow(managedUsageSources ? /protected relay/ : /host administrator/);
+    if (managedUsageSources) {
+      await expect(
+        client.manageUsageSources({
+          kind: "add",
+          template: "vm2api",
+          baseUrl: "https://gateway.example",
+          authorizedUrl: "https://gateway.example/v1/me/quota",
+          apiKey: "synthetic-only",
+        }),
+      ).rejects.toThrow(/Update .*vm2api/);
+    }
+    expect(mock.sent).toEqual([]);
+  },
+);
+
 test("uses modern usage RPC when both capabilities are advertised", async () => {
   const mock = createMockTransport();
   const client = new DaemonClient({

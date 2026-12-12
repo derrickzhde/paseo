@@ -2652,6 +2652,54 @@ export const es: TranslationResources = {
     },
   },
   providerUsage: {
+    apiSources: "Fuentes de API",
+    apiSourcesEmpty: "Todavía no hay fuentes de API.",
+    apiSourcesLoading: "Cargando fuentes de API…",
+    apiSourcesSub2apiHint:
+      "Muestra los períodos de uso y las cuotas o el saldo en dólares que devuelve la API.",
+    apiSourcesCodexHint:
+      "Requiere una pasarela que acepte una clave de API para consultar períodos y créditos en formato Codex.",
+    apiSourcesOpenrouterHint:
+      "Muestra el crédito en USD. Esta API de OpenRouter no devuelve períodos de uso.",
+    apiSourcesUnreachable:
+      "No se pudo acceder al servicio de uso. Comprueba la URL. Se bloquean las redirecciones.",
+    apiSourcesInvalid:
+      "Revisa los datos de la cuenta. Cada combinación de URL y clave se puede añadir una sola vez.",
+    apiSourcesVm2apiHint:
+      "Usa una clave de protocolo de vm2api. No introduzcas credenciales de administración.",
+    apiSourcesMode: "Informe",
+    apiSourcesQuota: "Cuota de la clave",
+    apiSourcesUpstream: "Plan de origen",
+    apiSourcesQuotaHint:
+      "Recomendado. Muestra los límites de gasto de la clave por 5 horas y por semana, y el importe restante en USD.",
+    apiSourcesUpstreamHint:
+      "Muestra el uso de 5 horas y semanal y los horarios de reinicio de la cuenta de origen seleccionada. La cuenta puede cambiar al actualizar.",
+    apiSourcesTemplate: "Plantilla",
+    apiSourcesLabel: "Etiqueta de la cuenta (opcional)",
+    apiSourcesBaseUrl: "URL base",
+    apiSourcesKey: "Clave de API",
+    apiSourcesEndpoint: "Endpoint de uso: {{endpoint}}",
+    apiSourcesAuthorize:
+      "Autorizo enviar la clave de API a {{endpoint}} ahora y en cada actualización manual.",
+    apiSourcesPrivateFileNotice:
+      "El almacenamiento seguro del llavero no está disponible, así que la clave se guardaría en un archivo privado.",
+    apiSourcesPlaintext:
+      "Doy mi consentimiento para guardar esta clave de API en un archivo privado sin cifrado del llavero.",
+    apiSourcesRemove: "Eliminar",
+    apiSourcesRemoveTitle: "¿Eliminar {{label}}?",
+    apiSourcesRemoveMessage: "Esto elimina la fuente de API guardada.",
+    apiSourcesError: "No se pueden gestionar las fuentes de API.",
+    apiSourcesUnsupported: "El endpoint de uso no devolvió una respuesta de uso compatible.",
+    apiSourcesDisabled: "Activa el uso antes de añadir una fuente de API.",
+    apiSourcesCredentials: "Las credenciales de API fueron rechazadas.",
+    apiSourcesStorage:
+      "El almacenamiento seguro no está disponible; se requiere consentimiento explícito para el archivo privado.",
+    apiSourcesErrorLabel: "Usa 100 caracteres o menos.",
+    apiSourcesErrorBaseUrl:
+      "Usa una dirección https://, o http:// para localhost, sin consulta, credenciales ni fragmento.",
+    apiSourcesErrorKey: "Usa una línea de caracteres ASCII imprimibles, hasta 8192.",
+    apiSourcesErrorAuthorization: "Autoriza el endpoint exacto antes de guardar.",
+    apiSourcesErrorPlaintext: "Consiente el almacenamiento en archivo privado antes de guardar.",
     checkUsage: "Consultar uso",
     checkUsageHint: "Se aplica a {{host}} en todos los dispositivos",
     off: "El uso está desactivado en {{host}}.",

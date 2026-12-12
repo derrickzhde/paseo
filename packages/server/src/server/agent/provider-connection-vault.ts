@@ -78,8 +78,11 @@ export class ProviderConnectionVault {
   private account: string = randomUUID();
   storage: Storage = "private-file";
 
-  constructor(home: string) {
-    this.path = join(home, "provider-connections.json");
+  constructor(
+    home: string,
+    file: "provider-connections.json" | "usage-sources.json" = "provider-connections.json",
+  ) {
+    this.path = join(home, file);
   }
 
   private async masterKey(create: boolean) {

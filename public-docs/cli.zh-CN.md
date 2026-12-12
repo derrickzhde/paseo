@@ -42,6 +42,35 @@ paseo usage inspect <report-id> --refresh
 
 查询会在可用时使用主机的五分钟缓存。添加 `--refresh` 可以绕过缓存。使用 `--host` 或 `--home` [选择一个 daemon](#select-one-daemon)。不支持用量来源的主机会返回一条更新提示。
 
+### 添加用量 API 账号 {#add-a-usage-api-account}
+
+主机管理员可在**用量 → 设置 → API 来源**中添加网关账号，无需编写插件。打开**检查用量**，选择模板并输入基础 URL 和 Bearer 密钥。核对完整目标地址后，再授权首次请求和手动刷新。每组地址和密钥在该主机上对应一张卡片。账号标签对其他设备可见。这些卡片仅在主机用量中显示。
+
+| 模板                     | 基础 URL 示例                         | GET 路径                  | 接口返回的数据                                                                                                                  |
+| ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `vm2api`                 | `https://gateway.example/v1`          | `/v1/me/quota`            | **API 密钥配额**（默认，推荐）。显示托管密钥的 5 小时和每周消费上限，以及剩余美元额度。未设上限时只显示消费金额，不显示百分比。 |
+| `vm2api --mode upstream` | `https://gateway.example/v1`          | `/v1/usage`               | **上游订阅**。显示 vm2api 当前选中的账号的 5 小时和每周用量及重置时间。刷新时可能会选中其他账号。此接口不返回余额。             |
+| `sub2api`                | `https://gateway.example/v1`          | `/v1/usage`               | 密钥的 5 小时、1 天或 7 天用量窗口和美元配额。其他套餐可能返回钱包余额或每周订阅限额。                                          |
+| `codex`                  | `https://gateway.example/backend-api` | `/backend-api/wham/usage` | 含时长的用量窗口和点数余额。网关需支持该格式并接受密钥。                                                                        |
+| `openrouter`             | `https://openrouter.ai/api/v1`        | `/api/v1/credits`         | 使用管理密钥查询美元余额。此接口不返回用量窗口。                                                                                |
+
+请使用 vm2api 协议密钥。用 `--template vm2api` 查询密钥配额，用 `--template vm2api --mode upstream` 查询上游订阅。如需同时查看两种报告，请使用不同标签分别添加同一密钥，逐一授权两个地址。每次刷新只请求对应卡片的地址。Paseo 不访问 vm2api 管理面板。
+
+CLI 会保留路径前缀。省略 `--authorize-url`，可在提供密钥前从校验提示中查看目标地址。除本机回环地址外，必须使用 HTTPS。不允许重定向、内嵌凭证、查询参数和片段。
+
+```bash
+paseo usage source add --template sub2api --base-url https://gateway.example/v1 \
+  --label Work --authorize-url https://gateway.example/v1/usage --key-stdin < /path/to/key
+paseo usage source ls
+paseo usage ls
+paseo usage inspect "$REPORT_ID" --refresh
+paseo usage source remove "$SOURCE_ID" --yes
+```
+
+保存前会校验响应，缺失的指标不会显示。其他响应格式可使用[用量插件](/docs/plugins/reference#usage-sources)。首次报告会保留在内存中，直到手动刷新或重启主机。重启后请刷新卡片。刷新时使用 `usage ls` 的报告 ID，移除账号时使用 `usage source ls` 的来源 ID。
+
+主机沿用托管连接的密钥存储机制，将用量密钥保存在单独的文件中。此处输入的密钥独立于 Agent 所用的密钥。如果主机仅支持权限受限的明文文件，必须在应用中明确同意，或在 CLI 中使用 `--allow-private-file`。
+
 ### 在脚本中使用用量 {#usage-in-scripts}
 
 ```bash

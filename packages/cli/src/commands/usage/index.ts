@@ -5,6 +5,7 @@ import { connectToDaemon, type ConnectOptions } from "../../utils/client.js";
 import { addJsonAndDaemonHostOptions } from "../../utils/command-options.js";
 import { withOutput, type CommandOptions, type CommandResult } from "../../output/index.js";
 import { usageSchema } from "./presentation.js";
+import { addUsageSourceCommand } from "./source.js";
 
 interface UsageOptions extends CommandOptions {
   agent?: string;
@@ -91,5 +92,6 @@ export function createUsageCommand(): Command {
       runUsageCommand(options, { kind: "inspect", id }),
     ),
   );
+  addUsageSourceCommand(usage);
   return usage;
 }

@@ -221,6 +221,38 @@ export class UsageSourceRegistry {
     this.targetDiscovery.clear();
   }
 
+  // Explicitly added accounts belong to the host, never to an inferred agent login.
+  // Seed the normal manual cache with the report fetched by the authorized Add action.
+  registerManualAccount(
+    sourceId: string,
+    sourceLabel: string,
+    accountLabel: string,
+    fetchReport: () => Promise<UsageReport>,
+    initial?: UsageReport,
+  ) {
+    const account = { key: "account", label: accountLabel, input: {} };
+    const source: UsageSource = {
+      id: sourceId,
+      label: sourceLabel,
+      refresh: "manual",
+      discover: async (scope) => (scope.kind === "global" ? [account] : []),
+      fetch: fetchReport,
+    };
+    this.register(source);
+    const id = `${sourceId}:${account.key}`;
+    const known: KnownReport = {
+      source,
+      label: accountLabel,
+      logins: [{ input: account.input, harness: sourceLabel }],
+    };
+    this.defaults.set(id, known);
+    this.known.set(id, known);
+    if (initial) {
+      const entry = { ...this.notFetched(id, known), report: initial };
+      this.writeCache(id, entry, source);
+    }
+  }
+
   unregister(id: string): void {
     const prefix = `${id}:`;
     this.sources.delete(id);

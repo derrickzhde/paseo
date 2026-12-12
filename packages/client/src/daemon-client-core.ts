@@ -127,6 +127,7 @@ import type {
   ListCommandsResponse,
   ListProviderFeaturesResponseMessage,
   ProviderConnectionAction,
+  ManageUsageSourcesAction,
   ProviderControlsListResponseMessage,
   ListProviderModelsResponseMessage,
   ListProviderModesResponseMessage,
@@ -6789,23 +6790,46 @@ export class DaemonClientCore {
     }
   }
 
+  private requirePrivateKeyTransport() {
+    const url = this.config.url;
+    const secure =
+      this.transport?.local ||
+      this.transport?.confidential ||
+      (isRelayClientWebSocketUrl(url)
+        ? this.relaySecurityFloorValue === "protected"
+        : isLocalWebSocketUrl(url) || url.startsWith("wss:"));
+    if (!secure) {
+      throw new Error("Use a local, TLS or protected relay connection to send an API key.");
+    }
+  }
+
+  async manageUsageSources(action: ManageUsageSourcesAction) {
+    if (!this.isConnected) throw this.unavailableError();
+    const features = this.getLastServerInfoMessage()?.features;
+    if (features?.managedUsageSources !== true)
+      throw new Error(
+        "Update the host and use a host administrator account to manage usage sources.",
+      );
+    if (action.kind === "add") {
+      if (action.template === "vm2api" && features.vm2apiUsage !== true)
+        throw new Error("Update the Paseo host to add vm2api usage sources.");
+      this.requirePrivateKeyTransport();
+    }
+    const { error, result } =
+      await this.sendNamespacedCorrelatedSessionRequest<"usage.sources.manage.response">({
+        message: { type: "usage.sources.manage.request", action },
+      });
+    if (error || !result) throw new Error(error ?? "Usage source request failed.");
+    return result;
+  }
+
   async manageProviderConnections(action: ProviderConnectionAction) {
     if (!this.isConnected) throw this.unavailableError();
     if (this.getLastServerInfoMessage()?.features?.providerConnections !== true) {
       throw new Error("Update the Paseo host to manage API connections.");
     }
-    if ((action.kind === "create" || action.kind === "update") && action.apiKey) {
-      const url = this.config.url;
-      const secure =
-        this.transport?.local ||
-        this.transport?.confidential ||
-        (isRelayClientWebSocketUrl(url)
-          ? this.relaySecurityFloorValue === "protected"
-          : isLocalWebSocketUrl(url) || url.startsWith("wss:"));
-      if (!secure) {
-        throw new Error("Use a local, TLS or protected relay connection to send an API key.");
-      }
-    }
+    if ((action.kind === "create" || action.kind === "update") && action.apiKey)
+      this.requirePrivateKeyTransport();
     const { error, result } =
       await this.sendNamespacedCorrelatedSessionRequest<"provider.connections.manage.response">({
         message: { type: "provider.connections.manage.request", action },

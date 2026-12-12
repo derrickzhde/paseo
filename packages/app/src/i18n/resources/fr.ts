@@ -2650,6 +2650,55 @@ export const fr: TranslationResources = {
     },
   },
   providerUsage: {
+    apiSources: "Sources API",
+    apiSourcesEmpty: "Aucune source API pour l’instant.",
+    apiSourcesLoading: "Chargement des sources API…",
+    apiSourcesSub2apiHint:
+      "Affiche les périodes et les quotas ou le solde en dollars fournis par l’API.",
+    apiSourcesCodexHint:
+      "La passerelle doit accepter une clé API pour les périodes et crédits au format Codex.",
+    apiSourcesOpenrouterHint:
+      "Affiche les crédits en USD. Cette API OpenRouter ne fournit aucune période.",
+    apiSourcesUnreachable:
+      "Impossible de joindre l’API. Vérifiez l’URL. Les redirections sont bloquées.",
+    apiSourcesInvalid:
+      "Vérifiez le compte. Chaque paire URL et clé ne peut être ajoutée qu’une fois.",
+    apiSourcesVm2apiHint:
+      "Utilisez une clé de protocole vm2api. Ne saisissez pas les identifiants d’administration.",
+    apiSourcesMode: "Rapport",
+    apiSourcesQuota: "Quota de la clé",
+    apiSourcesUpstream: "Abonnement amont",
+    apiSourcesQuotaHint:
+      "Recommandé. Affiche les plafonds de dépenses sur 5 heures et par semaine ainsi que le montant restant en USD pour cette clé.",
+    apiSourcesUpstreamHint:
+      "Affiche la consommation sur 5 heures et sur une semaine et les heures de réinitialisation du compte amont sélectionné. Le compte peut changer à chaque actualisation.",
+    apiSourcesTemplate: "Modèle",
+    apiSourcesLabel: "Libellé du compte (facultatif)",
+    apiSourcesBaseUrl: "URL de base",
+    apiSourcesKey: "Clé API",
+    apiSourcesEndpoint: "Point de terminaison d’usage : {{endpoint}}",
+    apiSourcesAuthorize:
+      "J’autorise l’envoi de la clé API à {{endpoint}} maintenant et lors de chaque actualisation manuelle.",
+    apiSourcesPrivateFileNotice:
+      "Le stockage sécurisé du trousseau est indisponible : la clé serait enregistrée dans un fichier privé.",
+    apiSourcesPlaintext:
+      "J’accepte d’enregistrer cette clé API dans un fichier privé, sans chiffrement par le trousseau.",
+    apiSourcesRemove: "Supprimer",
+    apiSourcesRemoveTitle: "Supprimer {{label}} ?",
+    apiSourcesRemoveMessage: "Cela supprime la source API enregistrée.",
+    apiSourcesError: "Impossible de gérer les sources API.",
+    apiSourcesUnsupported:
+      "Le point de terminaison d’usage n’a pas renvoyé de réponse d’usage prise en charge.",
+    apiSourcesDisabled: "Activez l’usage avant d’ajouter une source API.",
+    apiSourcesCredentials: "Les identifiants API ont été refusés.",
+    apiSourcesStorage:
+      "Le stockage sécurisé est indisponible ; un consentement explicite au fichier privé est requis.",
+    apiSourcesErrorLabel: "Utilisez 100 caractères maximum.",
+    apiSourcesErrorBaseUrl:
+      "Utilisez une adresse https://, ou http:// pour localhost, sans requête, identifiants ni fragment.",
+    apiSourcesErrorKey: "Utilisez une seule ligne de caractères ASCII imprimables, 8192 maximum.",
+    apiSourcesErrorAuthorization: "Autorisez le point de terminaison exact avant d’enregistrer.",
+    apiSourcesErrorPlaintext: "Consentez au stockage dans un fichier privé avant d’enregistrer.",
     checkUsage: "Vérifier l’utilisation",
     checkUsageHint: "S’applique à {{host}} sur tous les appareils",
     off: "L’utilisation est désactivée sur {{host}}.",
