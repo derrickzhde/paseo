@@ -70,6 +70,7 @@ export interface ComposerSendClient {
   switchAgentProvider?: (
     agentId: string,
     options: {
+      preserveNativeSession?: boolean;
       provider: AgentProvider;
       model?: string | null;
       modeId?: string | null;
@@ -215,6 +216,7 @@ export interface DispatchComposerAgentMessageInput {
   currentProvider?: AgentProvider | null;
   currentModel?: string | null;
   stagedProviderSwitch?: StagedProviderSwitch | null;
+  preserveNativeSession?: boolean;
   onProviderSwitchCommitted?: (agent: AgentSnapshotPayload | undefined) => void | Promise<void>;
   onProviderSwitchQueued?: () => void;
 }
@@ -280,6 +282,7 @@ export async function dispatchComposerAgentMessage(
     const imagePayload = await prepareImagePayload(input, wirePayload.images);
     if (input.stagedProviderSwitch && input.client.switchAgentProvider) {
       const result = await input.client.switchAgentProvider(input.agentId, {
+        preserveNativeSession: input.preserveNativeSession,
         provider: input.stagedProviderSwitch.provider,
         model: input.stagedProviderSwitch.model,
         modeId: input.stagedProviderSwitch.modeId,
@@ -436,6 +439,7 @@ export async function enqueueComposerAgentMessage(
     if (input.stagedProviderSwitch && input.client.switchAgentProvider) {
       await input.client.switchAgentProvider(input.agentId, {
         ...input.stagedProviderSwitch,
+        preserveNativeSession: input.preserveNativeSession,
         ...queued,
         text,
       });

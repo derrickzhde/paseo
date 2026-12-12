@@ -175,6 +175,72 @@ describe("Claude runtime exit", () => {
     vi.restoreAllMocks();
   });
 
+  test("managed Claude keys reach only the child and win over inherited routing", async () => {
+    const child = createChildProcessStub();
+    const spawn = vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
+    const client = new ClaudeAgentClient({
+      logger: createTestLogger(),
+      resolveBinary: async () => "/test/claude/bin",
+      runtimeSettings: {
+        env: {
+          ANTHROPIC_BASE_URL: "https://work.example.test",
+          CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+        },
+        connection: {
+          revision: "r",
+          credentials: () => ({ ANTHROPIC_AUTH_TOKEN: "fixture-bearer" }),
+        },
+      },
+      queryFactory: ({ options }) => {
+        expect(JSON.stringify(options.env)).not.toContain("fixture-bearer");
+        options.spawnClaudeCodeProcess?.({
+          ...SPAWN_OPTIONS,
+          env: { ANTHROPIC_API_KEY: "old", CLAUDE_CODE_USE_VERTEX: "1" },
+        });
+        return createQueryMock(COMPLETED_TURN_EVENTS);
+      },
+    });
+    const session = await client.createSession(
+      { provider: "claude", cwd: process.cwd() },
+      { env: { ANTHROPIC_BASE_URL: "https://other.example.test" } },
+    );
+    try {
+      vi.stubEnv("ANTHROPIC_API_KEY", "old");
+      await session.run("start");
+      const options = spawn.mock.calls.at(-1)?.[2];
+      expect(options?.env).toMatchObject({
+        ANTHROPIC_BASE_URL: "https://work.example.test",
+        ANTHROPIC_AUTH_TOKEN: "fixture-bearer",
+      });
+      expect(options?.env?.ANTHROPIC_API_KEY).toBeUndefined();
+      expect(options?.env?.CLAUDE_CODE_USE_VERTEX).toBeUndefined();
+      expect(JSON.stringify(session.describePersistence())).not.toContain("fixture-bearer");
+    } finally {
+      vi.unstubAllEnvs();
+      await session.close();
+    }
+  });
+
+  test("a missing native Claude transcript fails closed on managed resume", async () => {
+    const queryFactory = vi.fn(() => createQueryMock(COMPLETED_TURN_EVENTS));
+    const client = new ClaudeAgentClient({
+      logger: createTestLogger(),
+      resolveBinary: async () => "/test/claude/bin",
+      queryFactory,
+      runtimeSettings: {
+        env: { CLAUDE_CONFIG_DIR: process.cwd() + "/missing-" + crypto.randomUUID() },
+        connection: { revision: "r", credentials: () => ({ ANTHROPIC_API_KEY: "fixture-key" }) },
+      },
+    });
+    await expect(
+      client.resumeSession(
+        { provider: "claude", sessionId: crypto.randomUUID() },
+        { cwd: process.cwd() },
+      ),
+    ).rejects.toThrow(/history is missing/i);
+    expect(queryFactory).not.toHaveBeenCalled();
+  });
+
   test("reports a turn failure when the process dies while the session is idle", async () => {
     let capturedOptions: Options | undefined;
     const queryFactory = vi.fn(({ options }: ClaudeQueryInput) => {

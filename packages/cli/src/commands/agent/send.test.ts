@@ -1,7 +1,32 @@
-import { describe, expect, it } from "vitest";
-import { buildNoWaitResult } from "./send.js";
+import { Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { addSendOptions, buildNoWaitResult, runSendCommand } from "./send.js";
 
 const agentId = "11111111-1111-4111-8111-111111111111";
+
+describe("send --connection", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("rejects actions that could interrupt a running native session", async () => {
+    vi.stubEnv("PASEO_AGENT_ID", undefined);
+    const command = addSendOptions(new Command()).parse(
+      ["agent", "continue", "--connection", "work", "--behavior", "interrupt"],
+      { from: "user" },
+    );
+    await expect(
+      runSendCommand(agentId, "continue", command.opts(), command),
+    ).rejects.toMatchObject({ code: "INVALID_SWITCH_BEHAVIOR" });
+  });
+  it("does not present another agent's message as a user switch", async () => {
+    vi.stubEnv("PASEO_AGENT_ID", "sender");
+    const command = addSendOptions(new Command()).parse(
+      ["agent", "continue", "--connection", "work"],
+      { from: "user" },
+    );
+    await expect(
+      runSendCommand(agentId, "continue", command.opts(), command),
+    ).rejects.toMatchObject({ code: "AGENT_CONNECTION_SWITCH" });
+  });
+});
 
 describe("buildNoWaitResult", () => {
   it("reports the behavior the host applied to an agent's message", () => {

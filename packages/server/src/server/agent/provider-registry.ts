@@ -32,6 +32,7 @@ import type {
   ProviderProfileModel,
   ProviderRuntimeSettings,
 } from "./provider-launch-config.js";
+import type { ProviderConnections } from "./provider-connections.js";
 import { ClaudeAgentClient } from "./providers/claude/agent.js";
 import { CodexAppServerAgentClient } from "./providers/codex-app-server-agent.js";
 import { CopilotACPAgentClient } from "./providers/copilot-acp-agent.js";
@@ -112,6 +113,7 @@ export interface RegisteredProviderDefinition extends AgentProviderDefinition {
 }
 
 export interface BuildProviderRegistryOptions {
+  connections?: ProviderConnections;
   pluginProviders?: Record<string, RegisteredProviderDefinition>;
   runtimeSettings?: AgentProviderRuntimeSettingsMap;
   providerOverrides?: Record<string, ProviderOverride>;
@@ -511,9 +513,10 @@ function wrapClientProvider(
   profileModelsAreAdditive: boolean,
   configuredOptions: ProviderOptions | undefined,
   supportsLaunchWrap: boolean,
+  managed: boolean,
 ): AgentClient {
-  const listImportableSessions = inner.listImportableSessions?.bind(inner);
-  const importSession = inner.importSession?.bind(inner);
+  const listImportableSessions = managed ? undefined : inner.listImportableSessions?.bind(inner);
+  const importSession = managed ? undefined : inner.importSession?.bind(inner);
   const listCommands = inner.listCommands?.bind(inner);
   const listControls = inner.listControls?.bind(inner);
   const archiveNativeSession = inner.archiveNativeSession?.bind(inner);
@@ -793,6 +796,7 @@ function createResolvedProviderClient(
     resolved.profileModelsAreAdditive,
     resolved.providerOptions,
     resolved.contract.supportsLaunchWrap === true,
+    !!resolved.runtimeSettings?.connection,
   );
 }
 
@@ -860,10 +864,34 @@ function buildResolvedBuiltinProviders(
   return resolvedProviders;
 }
 
+function derivedRuntimeSettings(
+  connection: ReturnType<ProviderConnections["get"]>,
+  baseProvider: ResolvedProvider,
+  override: ProviderOverride,
+): ProviderRuntimeSettings | undefined {
+  // A managed destination never inherits an alias command, credentials or model routing.
+  return connection
+    ? {
+        connection: { revision: connection.revision, credentials: connection.credentials },
+        env:
+          connection.provider === "claude"
+            ? {
+                ANTHROPIC_BASE_URL: connection.baseUrl,
+                CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+              }
+            : { OPENAI_BASE_URL: connection.baseUrl },
+        disallowedTools: baseProvider.runtimeSettings?.disallowedTools,
+      }
+    : mergeRuntimeSettings(baseProvider.runtimeSettings, toRuntimeSettings(override));
+}
+
 function addDerivedProviders(
   resolvedProviders: Map<string, ResolvedProvider>,
   providerOverrides: Record<string, ProviderOverride>,
-  options: Pick<BuildProviderRegistryOptions, "managedProcesses" | "openCodeBridge">,
+  options: Pick<
+    BuildProviderRegistryOptions,
+    "managedProcesses" | "openCodeBridge" | "connections"
+  >,
 ): void {
   for (const [providerId, override] of Object.entries(providerOverrides)) {
     if (resolvedProviders.has(providerId) || BUILTIN_PROVIDER_IDS.includes(providerId)) {
@@ -936,10 +964,8 @@ function addDerivedProviders(
       );
     }
 
-    const mergedRuntimeSettings = mergeRuntimeSettings(
-      baseProvider.runtimeSettings,
-      toRuntimeSettings(override),
-    );
+    const connection = options.connections?.get(providerId);
+    const mergedRuntimeSettings = derivedRuntimeSettings(connection, baseProvider, override);
     const baseDefinition = baseProvider.definition;
     const baseFactory = getProviderClientFactory(baseProviderId);
     const providerOptions = configuredProviderOptions(override) ?? baseProvider.providerOptions;
@@ -963,9 +989,31 @@ function addDerivedProviders(
             extends: baseProviderId,
           },
         }),
-      contract: baseProvider.contract,
+      contract: connection ? { supportsLaunchWrap: false } : baseProvider.contract,
     });
   }
+}
+
+function overridesWithConnections(options?: BuildProviderRegistryOptions) {
+  const providerOverrides = { ...options?.providerOverrides };
+  for (const id of options?.connections?.ids() ?? []) {
+    const connection = options?.connections?.get(id);
+    if (!connection) continue;
+    const override = providerOverrides[id];
+    if (override?.extends || override?.env || override?.command)
+      throw new Error("Managed API connections cannot override a configured provider.");
+    providerOverrides[id] = {
+      ...override,
+      extends: connection.provider,
+      label: connection.label,
+      models: connection.models.map((model, index) => ({
+        id: model,
+        label: model,
+        isDefault: index === 0,
+      })),
+    };
+  }
+  return providerOverrides;
 }
 
 export function buildProviderRegistry(
@@ -973,7 +1021,7 @@ export function buildProviderRegistry(
   options?: BuildProviderRegistryOptions,
 ): Record<AgentProvider, ProviderDefinition> {
   const runtimeSettings = options?.runtimeSettings;
-  const providerOverrides = options?.providerOverrides ?? {};
+  const providerOverrides = overridesWithConnections(options);
   const resolvedProviders = buildResolvedBuiltinProviders(
     providerOverrides,
     runtimeSettings,
@@ -1008,6 +1056,7 @@ export function buildProviderRegistry(
     );
   }
   addDerivedProviders(resolvedProviders, providerOverrides, {
+    connections: options?.connections,
     managedProcesses: options?.managedProcesses,
     openCodeBridge: options?.openCodeBridge,
   });

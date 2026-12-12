@@ -149,6 +149,8 @@ export interface ProviderSnapshotEntry {
   defaultModeId?: string | null;
   /** The provider can run a session behind an `agent.open.before` wrap. Absent means it cannot. */
   launchWrap?: boolean;
+  /** Public destination for the native-session transfer warning. */
+  managedConnection?: { provider: "claude" | "codex"; origin: string };
   /** User-picked model IDs, in display order. Pickers show these first and fold the rest. */
   shownModels?: string[];
 }
@@ -431,6 +433,7 @@ export interface PluginTimelineItem {
 }
 
 export interface ProviderSwitchContextSummary {
+  nativeSession?: boolean;
   includedItems: number;
   truncated: boolean;
   charCount: number;

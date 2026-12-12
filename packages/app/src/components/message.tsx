@@ -1506,13 +1506,16 @@ export const ProviderSwitchMarker = memo(function ProviderSwitchMarker({
     from: fromLabel,
     to: toLabel,
   });
-  const contextLine = context
-    ? t("message.providerSwitch.contextSummary", {
-        count: context.includedItems,
-        chars: context.charCount.toLocaleString(),
-        budget: context.budgetChars.toLocaleString(),
-      })
-    : null;
+  let contextLine: string | null = null;
+  if (context?.nativeSession) {
+    contextLine = t("message.providerSwitch.nativeSession");
+  } else if (context) {
+    contextLine = t("message.providerSwitch.contextSummary", {
+      count: context.includedItems,
+      chars: context.charCount.toLocaleString(),
+      budget: context.budgetChars.toLocaleString(),
+    });
+  }
   const reasonsLine =
     context?.truncated && context.omittedReasons?.length
       ? t("message.providerSwitch.trimmed", {

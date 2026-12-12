@@ -348,6 +348,32 @@ async function expectLegacyWorkspaceRefresh({
 }
 
 describe("ReplicaCache", () => {
+  it("restores a native connection switch with no summary after reopening", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const marker: StreamItem = {
+      kind: "provider_switch",
+      id: "switch",
+      timestamp: new Date(),
+      timelineCursor: { epoch: "epoch-1", seq: 12, anchorSeq: 12 },
+      fromProvider: "work",
+      toProvider: "home",
+      fromSessionId: "thread",
+      toSessionId: "thread",
+      context: {
+        nativeSession: true,
+        includedItems: 0,
+        truncated: false,
+        charCount: 0,
+        budgetChars: 0,
+      },
+    };
+    writer.commitTimeline(SERVER_ID, "agent-1", { ...timeline(), items: [marker] });
+    await writer.flush();
+    expect((await createCache(storage).readTimeline(SERVER_ID, "agent-1"))?.items).toEqual([
+      marker,
+    ]);
+  });
   it("persists the complete newest turn beyond the cache item target", async () => {
     const storage = new MemoryStorage();
     const writer = createCache(storage);

@@ -1256,6 +1256,10 @@ function ComposerContentImpl({
       ? rawStagedSwitch
       : null;
   const { entries: providerSnapshotEntries } = useProvidersSnapshot(serverId, { cwd });
+  const stagedOrigin = stagedSwitch
+    ? providerSnapshotEntries?.find((entry) => entry.provider === stagedSwitch.provider)
+        ?.managedConnection?.origin
+    : undefined;
   const stagedProviderLabel = stagedSwitch
     ? resolveProviderLabel(stagedSwitch.provider, providerSnapshotEntries)
     : null;
@@ -1703,6 +1707,7 @@ function ComposerContentImpl({
           currentProvider: liveProvider ?? null,
           currentModel: sessionState?.agents.get(targetAgentId)?.model ?? null,
           stagedProviderSwitch,
+          preserveNativeSession: !!stagedOrigin && stagedProviderSwitch === stagedSwitch,
           onProviderSwitchCommitted: async (agent) => {
             if (agent) {
               getHostRuntimeStore().tryAcceptAgentSnapshot(
@@ -1744,7 +1749,16 @@ function ComposerContentImpl({
       }
       onAttentionPromptSend?.();
     };
-  }, [appSettings.sendBehavior, client, onAttentionPromptSend, serverId, supportsForgeSearch, t]);
+  }, [
+    appSettings.sendBehavior,
+    client,
+    onAttentionPromptSend,
+    serverId,
+    stagedOrigin,
+    stagedSwitch,
+    supportsForgeSearch,
+    t,
+  ]);
 
   useEffect(() => {
     onSubmitMessageRef.current = onSubmitMessage;
@@ -1791,13 +1805,14 @@ function ComposerContentImpl({
           supportsForgeAttachments: supportsForgeSearch,
         }),
         stagedProviderSwitch: stagedSwitch,
+        preserveNativeSession: !!stagedOrigin,
         // The host owns the switch now. A choice made since then stays staged.
         onProviderSwitchQueued: () => {
           if (stagedSwitch) settleStagedProviderSwitch(serverId, targetAgentId, stagedSwitch);
         },
       });
     },
-    [client, serverId, stagedSwitch, supportsForgeSearch, t],
+    [client, serverId, stagedOrigin, stagedSwitch, supportsForgeSearch, t],
   );
 
   const sendMessageWithContent = useCallback(
@@ -2545,8 +2560,11 @@ function ComposerContentImpl({
       <View style={styles.stagedSwitchBanner} testID="staged-provider-switch-banner">
         <View style={styles.stagedSwitchLabelRow}>
           <ThemedArrowRightLeft size={ICON_SIZE.sm} uniProps={iconForegroundMutedMapping} />
-          <Text style={styles.stagedSwitchText} numberOfLines={1}>
+          <Text style={styles.stagedSwitchText} numberOfLines={stagedOrigin ? undefined : 1}>
             {message}
+            {stagedOrigin
+              ? "\n" + t("composer.providerSwitch.connectionHistory", { origin: stagedOrigin })
+              : null}
           </Text>
         </View>
         <Button
@@ -2564,6 +2582,7 @@ function ComposerContentImpl({
     isAgentRunning,
     isStagedSwitchInFlight,
     stagedProviderLabel,
+    stagedOrigin,
     stagedSwitch,
     t,
   ]);
@@ -2667,7 +2686,7 @@ function ComposerContentImpl({
                 onError={handleQueueError}
               />
             ) : null}
-            {isFullscreen ? null : stagedSwitchBannerNode}
+            {isFullscreen && !stagedOrigin ? null : stagedSwitchBannerNode}
             {!isFullscreen && sendErrorNode}
 
             <ComposerInputCap fullscreen={isFullscreen}>

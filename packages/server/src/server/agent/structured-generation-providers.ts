@@ -32,7 +32,8 @@ export const DEFAULT_STRUCTURED_GENERATION_PROVIDERS: readonly StructuredGenerat
 
 export interface ResolveStructuredGenerationProvidersOptions {
   cwd: string;
-  providerSnapshotManager: Pick<ProviderSnapshotManager, "listProviders">;
+  providerSnapshotManager: Pick<ProviderSnapshotManager, "listProviders"> &
+    Partial<Pick<ProviderSnapshotManager, "isManagedConnection">>;
   daemonConfig?: StructuredGenerationDaemonConfig | null;
   currentSelection?: {
     provider?: AgentProvider | null;
@@ -72,8 +73,12 @@ export async function resolveStructuredGenerationProviders(
     return dedupeProviders(providers);
   }
 
+  // A matching model name alone must not send unrelated project data to a saved gateway.
+  const automaticEntries = modelEntries.filter(
+    (entry) => !options.providerSnapshotManager.isManagedConnection?.(entry.provider),
+  );
   for (const identifier of DEFAULT_STRUCTURED_GENERATION_PROVIDERS) {
-    const resolved = resolveByModelSubstring(modelEntries, identifier);
+    const resolved = resolveByModelSubstring(automaticEntries, identifier);
     if (resolved) {
       providers.push(resolved);
     }

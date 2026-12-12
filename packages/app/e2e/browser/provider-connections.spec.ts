@@ -1,0 +1,71 @@
+import { randomBytes } from "node:crypto";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test as base } from "../support/fixtures";
+import { gotoAppShell, openSettings } from "../support/helpers/app";
+import { getServerId } from "../support/helpers/server-id";
+import { openSettingsHost, expectHostProvidersCard } from "../support/helpers/settings";
+
+// Keep fixture keys out of the developer's OS keyring.
+const test = base.extend({
+  e2eDaemonEnvironment: [
+    async ({ browserName: _browserName }, provide) => {
+      const root = await mkdtemp(path.join(tmpdir(), "paseo-e2e-connection-"));
+      const keyFile = path.join(root, "master");
+      try {
+        await writeFile(keyFile, randomBytes(32), { mode: 0o600 });
+        await provide({ PASEO_PROVIDER_KEY_FILE: keyFile });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    { scope: "worker" },
+  ],
+});
+
+for (const width of [1280, 390]) {
+  test(`manage a provider connection without redisplaying its key at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await gotoAppShell(page);
+    await openSettings(page);
+    await openSettingsHost(page, getServerId());
+    await expectHostProvidersCard(page, getServerId());
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({
+      reducedMotion: "reduce",
+      colorScheme: width === 390 ? "dark" : "light",
+    });
+    await page.getByTestId("provider-connections-open").click();
+    await page.getByTestId("provider-connections-add").click();
+    const form = page.getByTestId("provider-connections-form");
+    const id = `work-${width}`;
+    await form.getByLabel("Connection ID", { exact: true }).fill(id);
+    await form.getByLabel("Base URL", { exact: true }).fill("http://127.0.0.1:9");
+    await form.getByLabel("Label", { exact: true }).fill(`Work ${width}`);
+    await form.getByLabel("Models", { exact: true }).fill("test-model");
+    const key = form.getByLabel("API key or token", { exact: true });
+    await expect(key).toHaveAttribute("type", "password");
+    await page.screenshot({ path: testInfo.outputPath("add.png") });
+    await key.fill("fixture-only-token");
+    await page.getByTestId("provider-connection-save").click();
+    const row = page.getByTestId(`provider-connection-${id}`);
+    await expect(row).toBeVisible();
+    await expect(page.getByTestId(`provider-row-${id}`)).toBeAttached();
+    await page.screenshot({ path: testInfo.outputPath("list.png") });
+    await row.click();
+    await expect(key).toHaveValue("");
+    await page.getByTestId("provider-connection-test").click();
+    await expect(page.getByTestId("provider-connections-error")).toBeVisible();
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain(`Work ${width}`);
+      void dialog.accept();
+    });
+    await page.getByTestId("provider-connection-remove").click();
+    await expect(form).toBeHidden();
+    await expect(page.getByTestId(`provider-row-${id}`)).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    await expect(page.getByTestId("provider-connections-notice")).toBeVisible();
+  });
+}

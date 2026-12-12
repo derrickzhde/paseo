@@ -21,7 +21,6 @@ export {
   type ProviderOverride,
   type ProviderOverrides,
   type ProviderProfileModel,
-  type ProviderRuntimeSettings,
 } from "@getpaseo/protocol/provider-config";
 import {
   ProviderOverrideSchema,
@@ -30,8 +29,38 @@ import {
   type ProviderCommand,
   type ProviderOverride,
   type ProviderOverrides,
-  type ProviderRuntimeSettings,
+  type ProviderRuntimeSettings as ConfiguredRuntimeSettings,
 } from "@getpaseo/protocol/provider-config";
+
+export interface ProviderRuntimeSettings extends ConfiguredRuntimeSettings {
+  // Only the native session spawn and authenticated discovery may resolve this.
+  connection?: { revision: string; credentials: () => Record<string, string> };
+}
+
+export function managedConnectionEnv(
+  settings?: ProviderRuntimeSettings,
+  includeKey = true,
+): ProcessEnvRecord | undefined {
+  if (!settings?.connection) return undefined;
+  return {
+    ANTHROPIC_API_KEY: undefined,
+    ANTHROPIC_AUTH_TOKEN: undefined,
+    ANTHROPIC_BASE_URL: undefined,
+    CLAUDE_CODE_OAUTH_TOKEN: undefined,
+    CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: undefined,
+    CLAUDE_CODE_USE_BEDROCK: undefined,
+    CLAUDE_CODE_USE_VERTEX: undefined,
+    CLAUDE_CODE_USE_FOUNDRY: undefined,
+    CLAUDE_CODE_USE_ANTHROPIC_AWS: undefined,
+    CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: undefined,
+    ANTHROPIC_CUSTOM_HEADERS: undefined,
+    OPENAI_API_KEY: undefined,
+    OPENAI_BASE_URL: undefined,
+    CODEX_API_KEY: undefined,
+    ...settings.env,
+    ...(includeKey ? settings.connection.credentials() : {}),
+  };
+}
 
 export interface ProviderCommandPrefix {
   command: string;
@@ -334,7 +363,11 @@ function collectProviderEnvOverlays(
 
 export function createProviderEnvSpec(options: ProviderEnvOptions = {}): ProviderEnvSpec {
   const overlays = collectProviderEnvOverlays(options.runtimeSettings, options.overlays ?? []);
-  const envOverlay: ProcessEnvRecord = Object.assign({}, ...overlays);
+  const envOverlay: ProcessEnvRecord = Object.assign(
+    {},
+    ...overlays,
+    managedConnectionEnv(options.runtimeSettings, false),
+  );
   for (const key of PARENT_SESSION_ENV_VARS) {
     envOverlay[key] = undefined;
   }

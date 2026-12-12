@@ -18,6 +18,28 @@ class ProviderSnapshots {
 }
 
 describe("resolveStructuredGenerationProviders", () => {
+  test("a gateway with a matching model is used only when selected", async () => {
+    const entry = {
+      provider: "company",
+      status: READY,
+      enabled: true,
+      models: [{ provider: "company", id: "haiku", label: "Haiku", isDefault: true }],
+    };
+    const options = {
+      cwd: "/tmp/repo",
+      providerSnapshotManager: {
+        listProviders: async () => [entry],
+        isManagedConnection: (id: string) => id === "company",
+      },
+    };
+    expect(await resolveStructuredGenerationProviders(options)).toEqual([]);
+    expect(
+      await resolveStructuredGenerationProviders({
+        ...options,
+        currentSelection: { provider: "company", model: "haiku" },
+      }),
+    ).toEqual([{ provider: "company", model: "haiku" }]);
+  });
   test("tries only the configured models when metadata generation is manual", async () => {
     const snapshots = new ProviderSnapshots([
       {

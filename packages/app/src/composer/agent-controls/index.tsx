@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
+import { useHostFeature } from "@/runtime/host-features";
 import Settings2 from "lucide-react-native/icons/settings-2";
 import { readSelectOption, type ComposerOptionControls } from "@/agent-controls/option-controls";
 import { formatThinkingOptionLabel } from "@/agent-controls/labels";
@@ -1086,6 +1087,8 @@ function resolveDraftModeId(
 
 function buildStagedProviderSwitchDraft(input: {
   nextProvider: string;
+  liveModeId?: string | null;
+  liveOptions?: ProviderOptions;
   modelId: string;
   snapshotEntries: ReturnType<typeof useProvidersSnapshot>["entries"];
   providerPreferences: ReturnType<typeof useFormPreferences>["preferences"]["providerPreferences"];
@@ -1104,8 +1107,11 @@ function buildStagedProviderSwitchDraft(input: {
       targetModel,
       preferred?.thinkingByModel,
     ),
-    modeId: resolveDraftModeId(preferred?.mode, nextEntry),
-    providerOptions: preferred?.options ? { ...preferred.options } : {},
+    // Selecting another endpoint must not apply that alias's preferred permission mode.
+    modeId: nextEntry?.managedConnection
+      ? (input.liveModeId ?? null)
+      : resolveDraftModeId(preferred?.mode, nextEntry),
+    providerOptions: { ...(nextEntry?.managedConnection ? input.liveOptions : preferred?.options) },
   };
 }
 
@@ -1240,9 +1246,21 @@ export const AgentControls = memo(function AgentControls({
     () => buildAgentProviderModels(effectiveProvider, models),
     [effectiveProvider, models],
   );
+  const agentProvider = agent?.provider;
+  const liveSnapshotEntry = useMemo(
+    () => resolveProviderSnapshotEntry(snapshotEntries, agentProvider),
+    [snapshotEntries, agentProvider],
+  );
+  const supportsNativeSwitch = useHostFeature(serverId, "nativeConnectionSwitch");
   const agentModelSelectorProviders = useMemo(() => {
     if (supportsProviderSwitching && snapshotEntries && snapshotEntries.length > 0) {
-      const selectable = buildSelectableProviderSelectorProviders(snapshotEntries, {
+      const engine = liveSnapshotEntry?.managedConnection?.provider;
+      const compatible = snapshotEntries.filter((entry) => {
+        if (entry.provider === agentProvider) return true;
+        if (!engine) return !entry.managedConnection;
+        return supportsNativeSwitch && entry.managedConnection?.provider === engine;
+      });
+      const selectable = buildSelectableProviderSelectorProviders(compatible, {
         selectedProvider: effectiveProvider ?? null,
       });
       if (selectable.length > 0) return selectable;
@@ -1257,6 +1275,9 @@ export const AgentControls = memo(function AgentControls({
   }, [
     agentProviderDefinitions,
     agentProviderModels,
+    agentProvider,
+    liveSnapshotEntry,
+    supportsNativeSwitch,
     effectiveProvider,
     snapshotEntries,
     snapshotSelectedEntry,
@@ -1280,7 +1301,6 @@ export const AgentControls = memo(function AgentControls({
     }));
   }, [modelSelection.thinkingOptions]);
 
-  const agentProvider = agent?.provider;
   const activeModelId = modelSelection.activeModelId;
 
   const stagedModeOptions = useMemo<AgentMode[]>(() => {
@@ -1418,6 +1438,8 @@ export const AgentControls = memo(function AgentControls({
         agentId,
         buildStagedProviderSwitchDraft({
           nextProvider,
+          liveModeId: liveModeControl?.selectedModeId,
+          liveOptions: agent?.options,
           modelId,
           snapshotEntries,
           providerPreferences: preferences.providerPreferences,
@@ -1427,6 +1449,8 @@ export const AgentControls = memo(function AgentControls({
     [
       agent?.model,
       agent?.runtimeModelId,
+      agent?.options,
+      liveModeControl?.selectedModeId,
       agentId,
       agentProvider,
       applyLiveModel,
@@ -1482,10 +1506,6 @@ export const AgentControls = memo(function AgentControls({
     }
     return agentProvider ? [agentProvider] : [];
   }, [agentModelSelectorProviders, agentProvider, supportsProviderSwitching]);
-  const liveSnapshotEntry = useMemo(
-    () => resolveProviderSnapshotEntry(snapshotEntries, agentProvider),
-    [snapshotEntries, agentProvider],
-  );
   const profileModeIds = useMemo(
     () => resolveSnapshotModeIds(liveSnapshotEntry),
     [liveSnapshotEntry],

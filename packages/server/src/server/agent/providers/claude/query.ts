@@ -3,6 +3,7 @@ import { query, type Options, type Query, type SpawnOptions } from "@anthropic-a
 
 import {
   createProviderEnvSpec,
+  managedConnectionEnv,
   type ProviderRuntimeSettings,
 } from "../../provider-launch-config.js";
 import { buildSelfNodeCommand, createExternalProcessEnv } from "../../../paseo-env.js";
@@ -105,6 +106,8 @@ function applyRuntimeSettingsToClaudeOptions(
       // or the user overrides the command via runtime settings, use that directly.
       const isDefaultRuntime = resolved.command === "node" || resolved.command === "bun";
       const providerEnvSpec = createClaudeSpawnEnvSpec(spawnOptions.env, context);
+      const credentials = managedConnectionEnv(runtimeSettings);
+      Object.assign(providerEnvSpec.envOverlay, credentials);
       // Keep the SDK's own version marker. Without it and without an entrypoint, Claude Code
       // labels the process a bare `claude -p` run (`sdk-cli`) and never writes the automatic
       // chat title (`ai-title`) to the transcript. The SDK sets this to its own version on
@@ -113,7 +116,8 @@ function applyRuntimeSettingsToClaudeOptions(
         spawnOptions.env.CLAUDE_AGENT_SDK_VERSION;
       const providerEnv = createExternalProcessEnv(spawnOptions.env, providerEnvSpec.envOverlay);
       const selfNodeCommand = isDefaultRuntime
-        ? buildSelfNodeCommand(resolved.args, providerEnv)
+        ? // buildSelfNodeCommand starts with process.env again. Keep explicit removals.
+          buildSelfNodeCommand(resolved.args, { ...providerEnv, ...credentials })
         : null;
       const command = selfNodeCommand?.command ?? resolved.command;
       const args = selfNodeCommand?.args ?? resolved.args;

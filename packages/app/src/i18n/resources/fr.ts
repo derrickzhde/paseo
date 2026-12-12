@@ -242,6 +242,8 @@ export const fr: TranslationResources = {
       fileTooLarge: "{{fileName}} est trop volumineux (maximum {{size}})",
     },
     providerSwitch: {
+      connectionHistory:
+        "{{origin}} peut recevoir les messages et résultats d’outils précédents de cette session.",
       switchingNextMessage: "Passage à {{provider}} au prochain message",
       switchingAfterTurn: "Passage à {{provider}} après ce tour",
     },
@@ -471,6 +473,7 @@ export const fr: TranslationResources = {
     },
     providerSwitch: {
       switched: "Passé de {{from}} à {{to}}",
+      nativeSession: "La même session native se poursuit.",
       contextSummary: "{{count}} éléments transférés ({{chars}} / {{budget}} caractères)",
       trimmed: "Tronqué : {{reasons}}",
       reasonTailWindow: "historique antérieur hors fenêtre",
@@ -3706,6 +3709,54 @@ export const fr: TranslationResources = {
           errorMessage: "Impossible de supprimer l’hôte",
           localErrorMessage: "Impossible de supprimer la connexion localhost",
         },
+      },
+    },
+    providerConnections: {
+      title: "Connexions API",
+      add: "Ajouter une connexion",
+      empty: "Aucune connexion API enregistrée",
+      loading: "Chargement des connexions...",
+      label: "Libellé",
+      id: "ID de connexion",
+      idHint:
+        "Lettres minuscules, chiffres et tirets. Un ID ne peut pas être réutilisé après suppression.",
+      provider: "Fournisseur",
+      auth: "Authentification",
+      authApiKey: "Clé API",
+      authBearer: "Jeton Bearer",
+      url: "URL de base",
+      urlHint: "HTTPS, ou HTTP uniquement sur localhost.",
+      fixedHint:
+        "Non modifiable après création. Ajoutez une nouvelle connexion pour une autre adresse.",
+      models: "Modèles",
+      modelsHint: "Facultatif pour Claude. Séparez par des virgules.",
+      modelsRequiredHint:
+        "Obligatoire pour Codex. Séparez par des virgules ; le premier est celui par défaut.",
+      apiKey: "Clé API ou jeton",
+      apiKeyHint: "Saisie seule. Enregistrée sur l'hôte Paseo et jamais réaffichée.",
+      keepKeyHint: "Laissez vide pour conserver la clé enregistrée.",
+      privateFileNotice:
+        "Cet hôte n'a pas de coffre de clés sécurisé. La clé est écrite dans un fichier en clair lisible uniquement par son propriétaire.",
+      allowPrivateFile: "Autoriser l'enregistrement de la clé dans ce fichier privé de cet hôte",
+      save: "Enregistrer la connexion",
+      test: "Tester les modèles",
+      remove: "Supprimer la connexion",
+      removeTitle: "Supprimer {{label}} ?",
+      removeMessage:
+        "Les modèles de cette connexion ne seront plus disponibles, et les références enregistrées à ces modèles cesseront de fonctionner.",
+      saved: "Connexion API enregistrée.",
+      removed: "Connexion API supprimée.",
+      testOk: "{{models}} modèles trouvés.",
+      error: "Impossible de mettre à jour les connexions API. Vérifiez l'hôte et réessayez.",
+      testFailed:
+        "Impossible de lister les modèles avec cette connexion. Vérifiez l'URL et la clé.",
+      errors: {
+        label: "Saisissez un libellé.",
+        id: "Utilisez des lettres minuscules, des chiffres et des tirets, en commençant par une lettre. L'ID doit être nouveau.",
+        url: "Utilisez une URL HTTPS, ou HTTP sur localhost.",
+        models: "Codex nécessite au moins un modèle.",
+        apiKey: "Saisissez la clé API.",
+        privateFile: "Autorisez l'enregistrement dans le fichier privé pour stocker cette clé.",
       },
     },
     providers: {

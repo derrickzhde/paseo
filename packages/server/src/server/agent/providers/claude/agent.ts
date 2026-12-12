@@ -185,6 +185,7 @@ import {
   checkProviderLaunchAvailable,
   createProviderEnv,
   createProviderEnvSpec,
+  managedConnectionEnv,
   resolveProviderLaunch,
   type ProviderRuntimeSettings,
   type ResolvedProviderLaunch,
@@ -1978,7 +1979,10 @@ export class ClaudeAgentClient implements AgentClient {
       readClaudeUserSettings(this.logger, claudeConfigDir(env)),
     );
     const baseCatalog = { modes: DEFAULT_MODES, defaultModeId: claudeDefaultMode(env) };
-    const apiConfig = resolveClaudeModelApiConfig(env, settings.env);
+    const apiConfig = resolveClaudeModelApiConfig(
+      { ...env, ...managedConnectionEnv(this.runtimeSettings) },
+      settings.env,
+    );
     if (apiConfig) {
       try {
         const models = await runProviderRefreshActivity(context, "models", () =>
@@ -5456,7 +5460,7 @@ class ClaudeAgentSession implements AgentSession {
       {
         error: staleResumeError,
       },
-      "Claude resumed session no longer exists; invalidating persisted session",
+      "Claude resumed session no longer exists",
     );
 
     this.failActiveTurns(staleResumeError);
@@ -5482,7 +5486,7 @@ class ClaudeAgentSession implements AgentSession {
     if (this.query === activeQuery) {
       this.detachQuery();
     }
-    this.persistence = null;
+    if (!this.runtimeSettings?.connection) this.persistence = null;
     this.persistedHistory = [];
     this.persistedProviderSubagentEvents = [];
     this.historyPending = false;
@@ -6221,6 +6225,8 @@ class ClaudeAgentSession implements AgentSession {
       this.pendingFreshSessionId = null;
       return { threadStartedSessionId: null, notice: null };
     }
+    if (this.runtimeSettings?.connection)
+      throw new Error("Claude Code returned a different managed session ID.");
     const oldSessionId = this.claudeSessionId;
     // Session ID changed mid-stream (e.g. a hook caused Claude to restart
     // with a new session). Accept the new ID and continue — the turn should
@@ -6268,6 +6274,8 @@ class ClaudeAgentSession implements AgentSession {
       this.pendingFreshSessionId = null;
       this.logger.debug({ sessionId: newSessionId }, "Claude session ID unchanged (same value)");
     } else {
+      if (this.runtimeSettings?.connection)
+        throw new Error("Claude Code did not resume the requested native session.");
       // Session ID changed in an init message (e.g. a hook restarted Claude
       // with a new session mid-turn). Accept the new ID and continue.
       this.logger.warn(
@@ -6619,6 +6627,10 @@ class ClaudeAgentSession implements AgentSession {
       this.taskState.reset();
       historyPath = await this.resolveHistoryPath(sessionId);
       if (!historyPath || !(await transcriptExists(historyPath))) {
+        if (this.runtimeSettings?.connection)
+          throw new Error(
+            "Native Claude Code session history is missing. Cannot resume this connection.",
+          );
         this.logger.info(
           { sessionId, cwd: this.config.cwd, historyPath },
           "No Claude transcript to load history from",
@@ -6648,7 +6660,11 @@ class ClaudeAgentSession implements AgentSession {
       });
     } catch (error) {
       this.resetPersistedHistoryReplayState();
-      if (historyPath && isMissingTranscriptError({ error, historyPath })) {
+      if (
+        historyPath &&
+        isMissingTranscriptError({ error, historyPath }) &&
+        !this.runtimeSettings?.connection
+      ) {
         this.logger.info(
           { sessionId, cwd: this.config.cwd, historyPath },
           "No Claude transcript to load history from",

@@ -4,6 +4,8 @@ export interface DaemonTransport {
   maxFrameBytes?: number;
   /** True when bytes never leave this machine (loopback TCP, Unix socket, named pipe). */
   local?: boolean;
+  /** For connectors whose URL in the client is a placeholder. */
+  readonly confidential?: boolean;
   send: (data: string | Uint8Array | ArrayBuffer) => void | Promise<void>;
   close: (code?: number, reason?: string) => void;
   onMessage: (handler: (data: unknown, isBinary: boolean) => void | Promise<void>) => () => void;

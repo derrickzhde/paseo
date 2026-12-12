@@ -1018,6 +1018,11 @@ export class DaemonConfigStore {
     };
   }
 
+  // Aliases and ordinary provider settings publish to the same live registry.
+  public withProviderMutation<T>(operation: () => Promise<T>): Promise<T> {
+    return this.enqueue(operation);
+  }
+
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.mutations.then(operation);
     this.mutations = result.catch(() => {});

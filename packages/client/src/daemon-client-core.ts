@@ -126,6 +126,7 @@ import type {
   WorkspaceSetupStatusResponseMessage,
   ListCommandsResponse,
   ListProviderFeaturesResponseMessage,
+  ProviderConnectionAction,
   ProviderControlsListResponseMessage,
   ListProviderModelsResponseMessage,
   ListProviderModesResponseMessage,
@@ -188,7 +189,10 @@ import type {
   MutableDaemonConfig,
   MutableDaemonConfigPatch,
 } from "@getpaseo/protocol/messages";
-import { isRelayClientWebSocketUrl } from "@getpaseo/protocol/daemon-endpoints";
+import {
+  isLocalWebSocketUrl,
+  isRelayClientWebSocketUrl,
+} from "@getpaseo/protocol/daemon-endpoints";
 import {
   asUint8Array,
   decodeTerminalStreamFrame,
@@ -740,6 +744,8 @@ export interface SendMessageOptions {
 }
 
 export interface SwitchAgentProviderOptions {
+  /** Continue the same native session on another managed connection. Never downgrade to handoff. */
+  preserveNativeSession?: boolean;
   provider: AgentProvider;
   model?: string | null;
   modeId?: string | null;
@@ -4950,12 +4956,18 @@ export class DaemonClientCore {
     if (this.lastServerInfoMessage?.features?.providerSwitching !== true) {
       throw new Error("Update the Paseo host to switch providers in an existing chat.");
     }
+    if (
+      options.preserveNativeSession &&
+      this.lastServerInfoMessage.features.nativeConnectionSwitch !== true
+    )
+      throw new Error("Update the Paseo host to continue a native session on another connection.");
     // An older host drops the field and switches right away, so require the queue.
     if (options.activeTurnBehavior === "queue") this.assertAgentMessageQueueSupported();
     const requestId = this.createRequestId();
     const messageId = options.messageId ?? crypto.randomUUID();
     const message = this.codec.parseInbound({
       type: "agent.provider.switch.request",
+      ...(options.preserveNativeSession ? { preserveNativeSession: true } : {}),
       requestId,
       agentId,
       provider: options.provider,
@@ -6775,6 +6787,31 @@ export class DaemonClientCore {
         code: "unsupported_capability",
       });
     }
+  }
+
+  async manageProviderConnections(action: ProviderConnectionAction) {
+    if (!this.isConnected) throw this.unavailableError();
+    if (this.getLastServerInfoMessage()?.features?.providerConnections !== true) {
+      throw new Error("Update the Paseo host to manage API connections.");
+    }
+    if ((action.kind === "create" || action.kind === "update") && action.apiKey) {
+      const url = this.config.url;
+      const secure =
+        this.transport?.local ||
+        this.transport?.confidential ||
+        (isRelayClientWebSocketUrl(url)
+          ? this.relaySecurityFloorValue === "protected"
+          : isLocalWebSocketUrl(url) || url.startsWith("wss:"));
+      if (!secure) {
+        throw new Error("Use a local, TLS or protected relay connection to send an API key.");
+      }
+    }
+    const { error, result } =
+      await this.sendNamespacedCorrelatedSessionRequest<"provider.connections.manage.response">({
+        message: { type: "provider.connections.manage.request", action },
+      });
+    if (error || !result) throw new Error(error ?? "API connection request failed.");
+    return result;
   }
 
   async listTunnelProviders(

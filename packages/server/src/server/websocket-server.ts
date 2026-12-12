@@ -2546,6 +2546,9 @@ export class VoiceAssistantWebSocketServer {
         daemonToolsConfig: true,
         providerInstallation: true,
         ownedSubscriptions: true,
+        providerConnections:
+          session.getPermissions().includes("daemon.manage") &&
+          this.providerSnapshotManager.supportsProviderConnections,
         providerOptionControls: true,
         entityMetadata: true,
         diffSubscription: true,
@@ -2671,6 +2674,7 @@ export class VoiceAssistantWebSocketServer {
         timelineRewindOperations: true,
         // COMPAT(providerSwitching): added in v0.18.0, remove gate after 2027-05-25.
         providerSwitching: true,
+        nativeConnectionSwitch: this.providerSnapshotManager.supportsProviderConnections,
         // COMPAT(agentTimelinePromptIndex): added in v0.2.X, drop the gate when floor >= v0.2.X.
         agentTimelinePromptIndex: true,
         // COMPAT(agentHistorySearch): added in v0.3.0, remove gate after 2027-02-07.

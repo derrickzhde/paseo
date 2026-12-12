@@ -306,6 +306,127 @@ async function runAndWaitIdle(
 }
 
 describe("AgentManager provider switching", () => {
+  it.each(["claude", "codex"])(
+    "continues a managed %s session without copying the chat or retiring the session",
+    async (engine) => {
+      const { cwd, manager, storage, timeline } = createHarness();
+      const one = new FakeClient("one");
+      const two = new FakeClient("two");
+      const definition = { enabled: true, derivedFromProviderId: engine, managedConnection: true };
+      manager.updateProviderRegistry({
+        clients: { one, two },
+        providerDefinitions: { one: definition, two: definition },
+      });
+      const { id } = await manager.createAgent({ provider: "one", cwd }, randomUUID(), {});
+      await runAndWaitIdle(manager, id, "first native message", "first");
+      const original = (await storage.get(id))!.persistence!;
+      const input = {
+        toProvider: "two",
+        prompt: "next message",
+        messageId: "second",
+        preserveNativeSession: true,
+      };
+      const switched = await manager.switchAgentProvider(id, input);
+      expect(two.resumeCalls).toBe(1);
+      expect(switched.agent.persistence).toMatchObject({
+        provider: "two",
+        sessionId: original.sessionId,
+      });
+      expect(switched.handoffPrompt).toEqual(input.prompt);
+      expect(switched.context.nativeSession).toBe(true);
+      const retry = await manager.switchAgentProvider(id, input);
+      expect(retry.handoffPrompt).toEqual(input.prompt);
+      await runAndWaitIdle(manager, id, retry.handoffPrompt, "second");
+      const record = await storage.get(id);
+      expect(record?.previousSessions ?? []).toHaveLength(0);
+      expect(record?.persistence).toMatchObject({ provider: "two", sessionId: original.sessionId });
+      const rows = await timeline.readRows({ agentId: id });
+      expect(rows.map((row) => row.item)).toContainEqual(
+        expect.objectContaining({
+          type: "provider_switch",
+          fromSessionId: original.sessionId,
+          toSessionId: original.sessionId,
+        }),
+      );
+      expect(JSON.stringify(rows)).not.toContain("<chat-history-summary>");
+    },
+  );
+  it("keeps the original binding and closes a rejected resume when the target returns a different ID", async () => {
+    const { cwd, manager, storage, timeline } = createHarness();
+    const one = new FakeClient("one");
+    const two = new FakeClient("two");
+    const definition = { enabled: true, derivedFromProviderId: "codex", managedConnection: true };
+    manager.updateProviderRegistry({
+      clients: { one, two },
+      providerDefinitions: { one: definition, two: definition },
+    });
+    const { id } = await manager.createAgent({ provider: "one", cwd }, randomUUID(), {});
+    await runAndWaitIdle(manager, id, "first native message", "first");
+    const original = (await storage.get(id))!.persistence!;
+    const resume = two.resumeSession.bind(two);
+    two.resumeSession = async (handle) => {
+      expect(one.createdSessions[0]?.closed).toBe(true);
+      return resume({ ...handle, sessionId: "unexpected" });
+    };
+    await expect(
+      manager.switchAgentProvider(id, {
+        toProvider: "two",
+        prompt: "next",
+        messageId: "second",
+        preserveNativeSession: true,
+      }),
+    ).rejects.toThrow(/original native session/i);
+    expect(two.createdSessions).toHaveLength(1);
+    expect(two.createdSessions[0]?.closed).toBe(true);
+    expect((await storage.get(id))?.persistence).toEqual(original);
+    expect(
+      (await timeline.readRows({ agentId: id })).some(
+        ({ item }) => item.type === "provider_switch",
+      ),
+    ).toBe(false);
+    await ensureAgentLoaded(id, {
+      agentManager: manager,
+      agentStorage: storage,
+      logger: createTestLogger(),
+    });
+    expect(manager.getAgent(id)?.persistence).toMatchObject({
+      provider: "one",
+      sessionId: original.sessionId,
+    });
+  });
+
+  it("rejects a managed handoff, incompatible engine or missing identity without opening a new session", async () => {
+    const { cwd, manager } = createHarness();
+    const one = new FakeClient("one"),
+      two = new FakeClient("two"),
+      three = new FakeClient("three");
+    one.initialPersistenceNull = true;
+    const definition = { enabled: true, derivedFromProviderId: "codex", managedConnection: true };
+    manager.updateProviderRegistry({
+      clients: { one, two, three },
+      providerDefinitions: {
+        one: definition,
+        two: definition,
+        three: { ...definition, derivedFromProviderId: "claude" },
+      },
+    });
+    const { id } = await manager.createAgent({ provider: "one", cwd }, randomUUID(), {});
+    const input = { toProvider: "two", prompt: "next message", messageId: "second" };
+    await expect(manager.switchAgentProvider(id, input)).rejects.toThrow(/native session/i);
+    await expect(
+      manager.switchAgentProvider(id, {
+        ...input,
+        toProvider: "three",
+        preserveNativeSession: true,
+      }),
+    ).rejects.toThrow(/same agent type/i);
+    await expect(
+      manager.switchAgentProvider(id, { ...input, preserveNativeSession: true }),
+    ).rejects.toThrow(/session ID/i);
+    expect(two.createdSessions).toHaveLength(0);
+    expect(three.createdSessions).toHaveLength(0);
+    expect(manager.getAgent(id)?.provider).toBe("one");
+  });
   it("switches a live agent to a provider with null initial persistence, preserves history, keeps <chat-history-summary> out of item.text, and tracks previousSessions", async () => {
     const { cwd, manager, storage, timeline, claude, codex } = createHarness();
     // Simulate Codex/Claude returning persistence: null until turn 1 runs

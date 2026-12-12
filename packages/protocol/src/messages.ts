@@ -520,6 +520,9 @@ export const ProviderSnapshotEntrySchema = z.object({
   docsUrl: z.string().optional(),
   defaultModeId: z.string().nullable().optional(),
   launchWrap: z.boolean().optional(),
+  managedConnection: z
+    .object({ provider: z.enum(["claude", "codex"]), origin: z.string() })
+    .optional(),
   shownModels: z.array(z.string()).optional(),
 });
 
@@ -943,6 +946,7 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     fromSessionId: z.string().nullable().optional(),
     toSessionId: z.string().nullable().optional(),
     context: z.object({
+      nativeSession: z.boolean().optional(),
       includedItems: z.number().int().nonnegative(),
       truncated: z.boolean(),
       charCount: z.number().int().nonnegative(),
@@ -1536,6 +1540,7 @@ export type AgentActiveTurnBehavior = z.infer<typeof AgentActiveTurnBehaviorSche
 
 /** The provider a queued message moves its agent to, with the settings chosen for it. */
 export const QueuedProviderSwitchSchema = z.object({
+  preserveNativeSession: z.boolean().optional(),
   provider: AgentProviderSchema,
   model: z.string().nullable().optional(),
   modeId: z.string().nullable().optional(),
@@ -2589,6 +2594,7 @@ export const AgentRewindResponseMessageSchema = z.object({
 
 export const AgentProviderSwitchRequestSchema = z.object({
   type: z.literal("agent.provider.switch.request"),
+  preserveNativeSession: z.boolean().optional(),
   requestId: z.string(),
   agentId: z.string(),
   provider: AgentProviderSchema,
@@ -3602,6 +3608,67 @@ export const ListProviderFeaturesRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+const connectionFields = {
+  id: z.string(),
+  label: z.string(),
+  provider: z.enum(["claude", "codex"]),
+  baseUrl: z.string(),
+  auth: z.enum(["api-key", "bearer"]),
+  models: z.array(z.string()),
+};
+
+const ProviderConnectionSchema = z.object({
+  ...connectionFields,
+  enabled: z.boolean(),
+  hasApiKey: z.boolean(),
+  revision: z.string(),
+});
+
+const ProviderConnectionActionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("list") }),
+  z.object({
+    kind: z.literal("create"),
+    ...connectionFields,
+    apiKey: z.string(),
+    allowPrivateFile: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("update"),
+    id: z.string(),
+    revision: z.string(),
+    label: z.string(),
+    models: z.array(z.string()),
+    apiKey: z.string().optional(),
+    allowPrivateFile: z.boolean().optional(),
+  }),
+  z.object({ kind: z.literal("test"), id: z.string() }),
+  z.object({ kind: z.literal("remove"), id: z.string(), revision: z.string() }),
+]);
+
+export type ProviderConnection = z.infer<typeof ProviderConnectionSchema>;
+export type ProviderConnectionAction = z.infer<typeof ProviderConnectionActionSchema>;
+
+const ProviderConnectionsRequestSchema = z.object({
+  type: z.literal("provider.connections.manage.request"),
+  requestId: z.string(),
+  action: ProviderConnectionActionSchema,
+});
+
+const ProviderConnectionsResponseSchema = z.object({
+  type: z.literal("provider.connections.manage.response"),
+  payload: z.object({
+    requestId: z.string(),
+    error: z.string().nullable(),
+    result: z
+      .object({
+        storage: z.enum(["keyring", "external", "private-file"]),
+        connections: z.array(ProviderConnectionSchema),
+        modelIds: z.array(z.string()).optional(),
+      })
+      .nullable(),
+  }),
+});
+
 export const ProviderControlsListRequestMessageSchema = z.object({
   type: z.literal("provider.controls.list.request"),
   draftConfig: ListCommandsDraftConfigSchema,
@@ -4048,6 +4115,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ListProviderModelsRequestMessageSchema,
   ListProviderModesRequestMessageSchema,
   ListProviderFeaturesRequestMessageSchema,
+  ProviderConnectionsRequestSchema,
   ProviderControlsListRequestMessageSchema,
   ListAvailableProvidersRequestMessageSchema,
   GetProvidersSnapshotRequestMessageSchema,
@@ -4525,6 +4593,7 @@ export const ServerInfoStatusPayloadSchema = z
         timelineRewindOperations: z.boolean().optional(),
         // COMPAT(providerSwitching): added in v0.18.0, remove gate after 2027-05-25.
         providerSwitching: z.boolean().optional(),
+        nativeConnectionSwitch: z.boolean().optional(),
         // COMPAT(agentTimelinePromptIndex): added in v0.2.X, drop the gate when floor >= v0.2.X.
         agentTimelinePromptIndex: z.boolean().optional(),
         // COMPAT(agentHistorySearch): added in v0.3.0, remove gate after 2027-02-07.
@@ -4627,6 +4696,7 @@ export const ServerInfoStatusPayloadSchema = z
         timelineFreshnessCheck: z.boolean().optional(),
         explicitEventSubscriptions: z.boolean().optional(),
         ownedSubscriptions: z.boolean().optional(),
+        providerConnections: z.boolean().optional(),
         providerOptionControls: z.boolean().optional(),
         entityMetadata: z.boolean().optional(),
         diffSubscription: z.boolean().optional(),
@@ -8640,6 +8710,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ListProviderModelsResponseMessageSchema,
   ListProviderModesResponseMessageSchema,
   ListProviderFeaturesResponseMessageSchema,
+  ProviderConnectionsResponseSchema,
   ProviderControlsListResponseMessageSchema,
   ListAvailableProvidersResponseSchema,
   GetProvidersSnapshotResponseMessageSchema,

@@ -2,6 +2,47 @@
 
 Paseo supports configuring custom agent providers through `config.json` (located at `$PASEO_HOME/config.json`, typically `~/.paseo/config.json`). You can extend built-in providers with different API backends, add ACP-compatible agents, set custom binaries, disable providers, and create multiple profiles for the same underlying provider.
 
+## Managed API connections
+
+For a new Claude Code or Codex agent, open **Settings → Hosts → your host → Providers → API connections**. Add a connection, then select its label in the new agent's provider picker. Host administrators (`daemon.manage`) manage the connections. Anyone allowed to launch agents using that provider can use its billing account. Use a trusted host and destination.
+
+Each connection has a unique provider ID. Claude accepts an API key or a bearer token and can discover models. Use an Anthropic Messages base URL, including any gateway prefix. Codex needs a Responses API endpoint and at least one model ID. The first configured model is the default. **Test models** reads the saved connection's `/v1/models` endpoint without generating text. Some gateways support inference but omit this endpoint.
+
+For the CLI, pipe the key from a secret manager or a protected file. With a remote host, use TLS, SSH or a protected relay for key submission.
+
+```sh
+paseo provider connection add work --provider codex --label "Work" \
+  --base-url https://gateway.example.com/v1 --models my-model --key-stdin < /path/to/key
+paseo provider connection ls
+paseo provider connection test work
+paseo run --provider work "Review this project"
+paseo provider connection rotate-key work --key-stdin < /path/to/new-key
+```
+
+Use `edit` for the label or models. Keep the key field blank to retain the saved key. A new destination or authentication method requires a new ID and key. Changes apply on new launches or reopens. Running processes retain their original environment. Use `disable` to stop new launches and `enable` to restore them. Remove references from active agents, profiles, schedules and metadata settings before `remove <id> --yes`. Removed IDs are retired.
+
+### Switch an existing conversation
+
+Choose another managed connection in the chat’s model picker, check the destination and send your next message. Your current permission mode carries over unless you change it or choose a profile. The new endpoint can receive earlier messages and tool results from the native session. Only switch between two Claude Code connections or two Codex connections.
+
+```sh
+paseo send "$AGENT_ID" --connection work "Continue the review"
+```
+
+The host reopens the provider process between turns using the original Claude Code session ID or Codex thread ID. It stops if it cannot resume that identity. It never starts a replacement chat or injects a summary for a managed switch. Use `--behavior queue` to wait behind an active turn. A queued receipt confirms the host has the request. Agent-sent messages cannot use `--connection` because the switch operation carries no sender identity.
+
+### Key storage
+
+The daemon stores managed connections in `$PASEO_HOME/provider-connections.json`, separate from the configuration returned to devices. The first save selects storage for this file.
+
+- Set `PASEO_PROVIDER_KEY_FILE` on the daemon to an absolute path to a separate 32-byte random binary key before first use. Protect it with owner-only permissions or equivalent Windows ACLs. Windows requires this setting.
+- Otherwise macOS uses Keychain and Linux desktops with a session bus and `/usr/bin/secret-tool` use Secret Service. The host encrypts the file with AES-256-GCM. Keep the original key available across restarts. A locked or missing key prevents access.
+- On a POSIX host without a supported keyring, saving a key requires explicit consent in the app or `--allow-private-file`. This stores plaintext in an owner-only file. Protect backups accordingly.
+
+The native agent receives the API key in its process environment. Treat its subprocesses and tools as trusted. Existing manual provider definitions remain separate. Keys entered in a provider's `env` below are ordinary configuration and can reach clients that read daemon settings.
+
+## Manual providers
+
 Provider definitions live under `agents.providers` in config.json:
 
 ```json

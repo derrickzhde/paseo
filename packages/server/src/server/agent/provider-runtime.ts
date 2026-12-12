@@ -1,3 +1,4 @@
+import { ProviderConnections } from "./provider-connections.js";
 import { join } from "node:path";
 import type { Logger } from "pino";
 
@@ -32,6 +33,12 @@ export async function createAgentProviderRuntime(
   try {
     await bridge.start();
     const snapshotManager = new ProviderSnapshotManager({
+      connections: await ProviderConnections.open(options.paseoHome).catch(() => {
+        options.logger.error(
+          "Cannot open managed API connections. Check the host credential store.",
+        );
+        return undefined;
+      }),
       catalogCachePath: join(options.paseoHome, "cache", "provider-catalogs.json"),
       ...options.snapshotManager,
       logger: options.logger.child({ module: "provider-snapshot-manager" }),

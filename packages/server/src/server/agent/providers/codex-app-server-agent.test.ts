@@ -4227,6 +4227,103 @@ describe("Codex app-server provider", () => {
     await session.close();
   });
 
+  test("managed Codex credentials stay out of thread configuration and use the selected route", async () => {
+    const appServer = createFakeCodexAppServer();
+    const provider = new CodexAppServerAgentClient(
+      createTestLogger(),
+      {
+        env: { OPENAI_BASE_URL: "https://work.example.test/prefix" },
+        connection: { revision: "r", credentials: () => ({ OPENAI_API_KEY: "fixture-key" }) },
+      },
+      {
+        customProvider: { id: "work", label: "Work", extends: "codex" },
+        appServerProcess: {
+          resolvePrefix: async () => ({ command: "codex", args: [] }),
+          spawn: ({ options }) => {
+            expect(options.envOverlay).toMatchObject({
+              OPENAI_BASE_URL: "https://work.example.test/prefix",
+              OPENAI_API_KEY: "fixture-key",
+            });
+            return appServer.child;
+          },
+        },
+      },
+    );
+    const internals = castInternals<{
+      goalsEnabledPromise: Promise<boolean>;
+      autoReviewEnabledPromise: Promise<boolean>;
+    }>(provider);
+    internals.goalsEnabledPromise = Promise.resolve(false);
+    internals.autoReviewEnabledPromise = Promise.resolve(false);
+    const session = await provider.createSession(
+      { provider: "codex", cwd: process.cwd(), model: "gpt-5.4" },
+      { env: { OPENAI_BASE_URL: "https://other.example.test" } },
+    );
+    try {
+      await session.startTurn("hello");
+      const request = appServer.requests().find((item) => item.method === "thread/start");
+      expect(request).toMatchObject({
+        params: {
+          config: {
+            model_provider: "paseo:work",
+            model_providers: {
+              "paseo:work": {
+                env_key: "OPENAI_API_KEY",
+                base_url: "https://work.example.test/prefix/v1",
+                wire_api: "responses",
+              },
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(appServer.requests())).not.toContain("fixture-key");
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("managed Codex resumes the saved provider name with the selected model and connection", async () => {
+    const appServer = createFakeCodexAppServer({
+      "thread/loaded/list": () => ({ data: [] }),
+      "thread/read": () => ({ thread: { id: "thread-a", modelProvider: "paseo:old" } }),
+      "thread/resume": () => ({ thread: { id: "thread-a" } }),
+    });
+    const provider = createProviderWithFakeAppServer(appServer, {
+      customProvider: { id: "work", label: "Work", extends: "codex" },
+      runtimeSettings: {
+        env: { OPENAI_BASE_URL: "https://other.example.test/next" },
+        connection: { revision: "r", credentials: () => ({ OPENAI_API_KEY: "fixture-key" }) },
+      },
+    });
+    const session = await provider.resumeSession(
+      { sessionId: "thread-a", metadata: { model: "former-model" } },
+      { cwd: process.cwd(), model: "next-model" },
+    );
+    try {
+      const resume = appServer.requests().find((item) => item.method === "thread/resume");
+      expect(resume).toMatchObject({
+        params: {
+          threadId: "thread-a",
+          model: "next-model",
+          modelProvider: "paseo:old",
+          config: {
+            model_provider: "paseo:old",
+            model_providers: {
+              "paseo:old": {
+                base_url: "https://other.example.test/next/v1",
+                env_key: "OPENAI_API_KEY",
+              },
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(appServer.requests())).not.toContain("fixture-key");
+      expect(appServer.requests().some(({ method }) => method === "thread/start")).toBe(false);
+    } finally {
+      await session.close();
+    }
+  });
+
   test("configures Codex app-server to use a custom provider base URL", async () => {
     const capturedRequests = await runCustomCodexProviderTurn(
       "codex-iisb",

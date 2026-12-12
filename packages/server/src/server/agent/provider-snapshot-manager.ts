@@ -32,6 +32,8 @@ import {
   mergeAgentModeMetadata,
   type AgentModePrivilege,
 } from "./create-agent-mode.js";
+import { ProviderConnections, ConnectionError } from "./provider-connections.js";
+import type { ProviderConnectionAction } from "@getpaseo/protocol/messages";
 import { ProviderCatalogCache } from "./provider-catalog-cache.js";
 import {
   raceProviderRefreshAbort,
@@ -150,6 +152,7 @@ export interface ProviderSnapshotTransition {
 type ProviderSnapshotChangeListener = (transition: ProviderSnapshotTransition) => void;
 
 export interface ProviderSnapshotManagerOptions {
+  connections?: ProviderConnections;
   logger: Logger;
   runtimeSettings?: AgentProviderRuntimeSettingsMap;
   providerOverrides?: Record<string, ProviderOverride>;
@@ -237,7 +240,12 @@ export interface ProviderDiagnosticResult {
 
 export interface AgentManagerProviderState {
   providerDefinitions: Partial<
-    Record<AgentProvider, Pick<ProviderDefinition, "enabled" | "derivedFromProviderId">>
+    Record<
+      AgentProvider,
+      Pick<ProviderDefinition, "enabled" | "derivedFromProviderId"> & {
+        managedConnection?: boolean;
+      }
+    >
   >;
   clients: Partial<Record<AgentProvider, AgentClient>>;
   retiredProviders?: readonly AgentProvider[];
@@ -337,10 +345,12 @@ export class ProviderSnapshotManager {
   readonly installations: ProviderInstallations;
   private pluginProvidersSettled = false;
   private readonly catalogCache: ProviderCatalogCache | null;
+  private readonly connections?: ProviderConnections;
   private readonly refreshSchedule: ProviderRefreshSchedule | null;
 
   constructor(options: ProviderSnapshotManagerOptions) {
     this.logger = options.logger;
+    this.connections = options.connections;
     this.statWorkspaceDirectory = options.statWorkspaceDirectory ?? stat;
     this.catalogCache = options.catalogCachePath
       ? new ProviderCatalogCache(options.catalogCachePath, this.logger)
@@ -531,6 +541,7 @@ export class ProviderSnapshotManager {
     return this.generation.order.flatMap((provider) => {
       const definition = this.generation.definitions[provider];
       const runtimeSettings = definition?.configuration?.runtimeSettings;
+      if (runtimeSettings?.connection) return [];
       if (!definition?.enabled || (!runtimeSettings?.env && !runtimeSettings?.command)) return [];
       const baseProvider = definition.derivedFromProviderId ?? provider;
       const env = createProviderEnv({ baseEnv: process.env, runtimeSettings });
@@ -557,6 +568,9 @@ export class ProviderSnapshotManager {
       providerDefinitions[provider] = {
         enabled: definition.enabled,
         derivedFromProviderId: definition.derivedFromProviderId,
+        ...(definition.configuration?.runtimeSettings?.connection
+          ? { managedConnection: true }
+          : {}),
       };
       if (definition.enabled) {
         clients[provider] = this.ensureClient(provider, definition, providerClients);
@@ -962,6 +976,47 @@ export class ProviderSnapshotManager {
     return { provider, diagnostic };
   }
 
+  get supportsProviderConnections() {
+    return !!this.connections;
+  }
+
+  private connectionDestination(id: string) {
+    const managed = this.connections?.get(id);
+    return managed
+      ? {
+          managedConnection: {
+            provider: managed.provider,
+            origin: new URL(managed.baseUrl).origin,
+          },
+        }
+      : {};
+  }
+
+  isManagedConnection(id: string) {
+    return !!this.connections?.get(id) || !!this.connections?.retired(id);
+  }
+
+  async manageProviderConnections(
+    action: ProviderConnectionAction,
+    update: (state: AgentManagerProviderState) => void,
+  ) {
+    if (!this.connections)
+      throw new ConnectionError("API credential storage unavailable on this host.");
+    return this.connections.manage(action, {
+      isEnabled: (id) => this.generation.definitions[id]?.enabled === true,
+      isReserved: (id) =>
+        this.hasProvider(id) ||
+        !!this.providerOverrides?.[id] ||
+        !!this.extraClients[id] ||
+        this.pluginProviders.has(id),
+      apply: () => {
+        const prepared = this.prepareMutableProviderConfig(this.providerOverrides);
+        update(prepared.agentManagerState);
+        prepared.commit();
+      },
+    });
+  }
+
   applyMutableProviderConfig(
     mutableProviders: MutableDaemonConfig["providers"] | undefined,
     options: ApplyMutableProviderConfigOptions = {},
@@ -1107,6 +1162,7 @@ export class ProviderSnapshotManager {
     providerOverrides: Record<string, ProviderOverride> | undefined,
   ): Record<AgentProvider, ProviderDefinition> {
     const registry = buildProviderRegistry(this.logger, {
+      connections: this.connections,
       runtimeSettings,
       providerOverrides,
       pluginProviders: this.pluginProviders.definitions(),
@@ -1254,6 +1310,7 @@ export class ProviderSnapshotManager {
         continue;
       }
       const custom =
+        !!definition.configuration?.runtimeSettings?.connection ||
         this.pluginProviders.has(provider) ||
         (!BUILTIN_PROVIDER_IDS.includes(provider) && !!overrides?.[provider]?.extends);
       providerStates.set(provider, {
@@ -1269,6 +1326,7 @@ export class ProviderSnapshotManager {
           docsUrl: definition.docsUrl,
           defaultModeId: definition.defaultModeId ?? null,
           ...(definition.supportsLaunchWrap ? { launchWrap: true } : {}),
+          ...this.connectionDestination(provider),
         }),
       });
     }
@@ -1514,8 +1572,9 @@ export class ProviderSnapshotManager {
       publish: setEntry,
     } = options;
     const refreshMode = definition.catalogRefresh ?? "background";
+
     const persistedCacheKey = buildPersistedCatalogKey(
-      cacheKey,
+      connectionCatalogKey(cacheKey, definition),
       definition.configuration?.providerOptions,
     );
     const applyCatalogConfig = definition.applyCatalogConfig ?? ((catalog) => catalog);
@@ -1799,6 +1858,11 @@ function createWorkspaceSnapshotTarget(cwd: string): ProviderSnapshotTarget {
     snapshotCwd,
     catalogScope: { scope: "workspace", cwd: snapshotCwd },
   };
+}
+
+function connectionCatalogKey(key: string, definition: ProviderDefinition) {
+  const revision = definition.configuration?.runtimeSettings?.connection?.revision;
+  return revision ? JSON.stringify([key, revision]) : key;
 }
 
 function buildPersistedCatalogKey(

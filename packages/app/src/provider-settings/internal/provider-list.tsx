@@ -8,10 +8,12 @@ import { SettingsAddRow, SettingsCard, SettingsSection } from "@/components/sett
 import { Button } from "@/components/ui/button";
 import { SkeletonPulse, useSkeletonPulse } from "@/components/ui/skeleton";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { createCardRowGeometry } from "@/components/ui/control-geometry";
 import { buildProviderDefinitions } from "@/utils/provider-definitions";
 import { AddProviderSheet } from "./add-provider-sheet";
+import { ProviderConnectionsSheet } from "./provider-connections-sheet";
 import { useProviderConfigActions, type ProviderEntry } from "./provider-config";
 import { ProviderGlyph } from "./provider-glyph";
 import { ProviderNotice } from "./provider-notice";
@@ -35,6 +37,11 @@ export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderL
   const { setEnabled, togglingProviderId } = useProviderConfigActions(serverId);
   const definitions = useMemo(() => buildProviderDefinitions(entries), [entries]);
   const [adding, setAdding] = useState(false);
+  const supportsConnections = useHostFeature(serverId, "providerConnections");
+  // Holds the host whose connections sheet is open, so switching hosts closes it.
+  const [connectionsHost, setConnectionsHost] = useState<string | null>(null);
+  const openConnections = useCallback(() => setConnectionsHost(serverId), [serverId]);
+  const closeConnections = useCallback(() => setConnectionsHost(null), []);
   const openAdd = useCallback(() => setAdding(true), []);
   const closeAdd = useCallback(() => setAdding(false), []);
   const handleAdded = useCallback(
@@ -89,6 +96,13 @@ export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderL
           onPress={openAdd}
           testID="provider-list-add-row"
         />
+        {supportsConnections ? (
+          <SettingsAddRow
+            label={t("settings.providerConnections.title")}
+            onPress={openConnections}
+            testID="provider-connections-open"
+          />
+        ) : null}
       </SettingsCard>
     );
   }
@@ -108,6 +122,15 @@ export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderL
           visible={adding}
           onClose={closeAdd}
           onAdded={handleAdded}
+          frame={sheetFrame}
+        />
+      ) : null}
+      {isConnected && supportsConnections ? (
+        <ProviderConnectionsSheet
+          key={serverId}
+          serverId={serverId}
+          visible={connectionsHost === serverId}
+          onClose={closeConnections}
           frame={sheetFrame}
         />
       ) : null}

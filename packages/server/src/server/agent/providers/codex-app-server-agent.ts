@@ -91,6 +91,7 @@ import {
   checkProviderLaunchAvailable,
   createProviderEnv,
   createProviderEnvSpec,
+  managedConnectionEnv,
   resolveProviderLaunch,
   type ProviderRuntimeSettings,
   type ResolvedProviderLaunch,
@@ -3819,7 +3820,7 @@ function buildCodexCustomProviderConfig(
     base_url: normalizedBaseUrl,
     wire_api: "responses",
   };
-  if (runtimeSettings?.env?.OPENAI_API_KEY?.trim()) {
+  if (runtimeSettings?.connection || runtimeSettings?.env?.OPENAI_API_KEY?.trim()) {
     providerConfig.env_key = "OPENAI_API_KEY";
     providerConfig.requires_openai_auth = false;
   }
@@ -4735,12 +4736,57 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  private async bindThreadProvider(
+    client: CodexAppServerClient,
+    customConfig: CodexCustomProviderConfig,
+    codexConfig: Record<string, unknown>,
+  ) {
+    const metadata = toObjectRecord(
+      await client.request("thread/read", {
+        threadId: this.currentThreadId,
+        includeTurns: false,
+      }),
+    );
+    const thread = toObjectRecord(metadata?.thread);
+    const savedProvider = thread?.modelProvider;
+    let provider = customConfig.model_provider;
+    if (this.deps.runtimeSettings?.connection) {
+      // Codex persists the provider name on the thread. Bind only that name
+      // to the selected connection in this private app-server process.
+      if (
+        thread?.id !== this.currentThreadId ||
+        typeof savedProvider !== "string" ||
+        !/^paseo:[a-z][a-z0-9-]*$/.test(savedProvider)
+      ) {
+        throw new Error("Codex could not verify the managed thread's original provider.");
+      }
+      codexConfig.model_providers = { [savedProvider]: customConfig.model_providers[provider] };
+      provider = savedProvider;
+    } else if (
+      typeof savedProvider === "string" &&
+      Object.hasOwn(customConfig.model_providers, savedProvider)
+    ) {
+      provider = savedProvider;
+    }
+
+    codexConfig.model_provider = provider;
+    return provider;
+  }
+
+  private verifyManagedResume(response: unknown, requestedId: unknown) {
+    if (!this.deps.runtimeSettings?.connection) return;
+    const thread = toObjectRecord(toObjectRecord(response)?.thread);
+    if (thread?.id !== requestedId || this.currentThreadId !== requestedId)
+      throw new Error("Codex did not resume the requested native thread.");
+  }
+
   private async ensureThreadLoaded(): Promise<void> {
     if (!this.client || !this.currentThreadId) return;
     // Paseo reads history only when it replays it; the resume response needs no turns.
     const params: Record<string, unknown> = {
       threadId: this.currentThreadId,
       cwd: this.config.cwd ?? null,
+      ...(this.deps.runtimeSettings?.connection ? { model: this.config.model } : {}),
       excludeTurns: true,
     };
     const developerInstructions = this.threadDeveloperInstructions();
@@ -4755,26 +4801,15 @@ export class CodexAppServerAgentSession implements AgentSession {
       const loaded = toObjectRecord(await this.client.request("thread/loaded/list", {}));
       const ids = Array.isArray(loaded?.data) ? loaded.data : [];
       if (!ids.includes(this.currentThreadId)) {
-        const customConfig = this.deps.customCodexConfig;
-        if (customConfig && codexConfig) {
-          const metadata = toObjectRecord(
-            await this.client.request("thread/read", {
-              threadId: this.currentThreadId,
-              includeTurns: false,
-            }),
+        if (codexConfig && this.deps.customCodexConfig) {
+          params.modelProvider = await this.bindThreadProvider(
+            this.client,
+            this.deps.customCodexConfig,
+            codexConfig,
           );
-          const savedProvider = toObjectRecord(metadata?.thread)?.modelProvider;
-          // Use the thread's provider when it belongs to this custom provider.
-          // Keep the explicit selection for other threads so Codex can reject a mismatch.
-          const provider =
-            typeof savedProvider === "string" &&
-            Object.hasOwn(customConfig.model_providers, savedProvider)
-              ? savedProvider
-              : customConfig.model_provider;
-          params.modelProvider = provider;
-          codexConfig.model_provider = provider;
         }
         const response = await this.client.request("thread/resume", params);
+        this.verifyManagedResume(response, params.threadId);
         this.rememberResolvedSandboxPolicy(response);
         this.rememberRestoredCollaborationMode(response);
         this.applyImportedThreadSettings(response);
@@ -4791,6 +4826,7 @@ export class CodexAppServerAgentSession implements AgentSession {
           }
         }
         const response = await this.client.request("thread/resume", params);
+        this.verifyManagedResume(response, params.threadId);
         this.rememberResolvedSandboxPolicy(response);
         this.rememberRestoredCollaborationMode(response);
         this.applyImportedThreadSettings(response);
@@ -9015,6 +9051,7 @@ export class CodexAppServerAgentClient implements AgentClient {
 
   private async prepareAppServerSpawn(options: {
     environment: Record<string, string>;
+    session?: boolean;
     goalsEnabled?: boolean;
     agentId?: string;
     wrap?: AgentLaunchContext["wrap"];
@@ -9046,6 +9083,9 @@ export class CodexAppServerAgentClient implements AgentClient {
           detached,
           stdio: ["pipe", "pipe", "pipe"],
           baseEnv: options.environment,
+          ...(options.session && this.runtimeSettings?.connection
+            ? { envOverlay: managedConnectionEnv(this.runtimeSettings) }
+            : {}),
         },
       });
       assertChildWithPipes(child);
@@ -9089,6 +9129,7 @@ export class CodexAppServerAgentClient implements AgentClient {
     const autoReviewEnabled = await this.resolveAutoReviewEnabled();
     const environment = buildCodexAppServerEnv(this.runtimeSettings, launchContext?.env);
     const spawn = await this.prepareAppServerSpawn({
+      session: true,
       environment,
       goalsEnabled,
       agentId: launchContext?.agentId,
@@ -9146,6 +9187,7 @@ export class CodexAppServerAgentClient implements AgentClient {
     const autoReviewEnabled = await this.resolveAutoReviewEnabled();
     const environment = buildCodexAppServerEnv(this.runtimeSettings, launchContext?.env);
     const spawn = await this.prepareAppServerSpawn({
+      session: true,
       environment,
       goalsEnabled,
       agentId: launchContext?.agentId,

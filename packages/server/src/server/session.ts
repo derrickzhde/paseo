@@ -159,6 +159,7 @@ import {
   AgentRunCancellationError,
 } from "./agent/agent-manager.js";
 import { buildTimelinePromptIndex } from "./agent/timeline-prompt-index.js";
+import { ConnectionError } from "./agent/provider-connections.js";
 import { ProviderSnapshotManager } from "./agent/provider-snapshot-manager.js";
 import type {
   AgentManagerEvent,
@@ -1005,6 +1006,7 @@ export class Session {
   private readonly checkoutSession: CheckoutSession;
   private readonly diffSession: DiffSession;
   private readonly scheduleSession: ScheduleSession;
+  private readonly connectionSchedules: ScheduleService;
   private readonly providerCatalogSession: ProviderCatalogSession;
   private readonly usageSession: UsageSession;
   private readonly speechModelsSession: SpeechModelsSession;
@@ -1252,6 +1254,7 @@ export class Session {
       onBranchChanged,
       logger: this.sessionLogger,
     });
+    this.connectionSchedules = scheduleService;
     this.scheduleSession = new ScheduleSession({
       host: { emit: (msg) => this.emit(msg) },
       scheduleService,
@@ -3654,6 +3657,8 @@ export class Session {
         return this.agentConfigSession.handleSetAgentThinkingRequest(msg);
       case "agent.config.apply.request":
         return this.agentConfigSession.handleAgentConfigApplyRequest(msg);
+      case "provider.connections.manage.request":
+        return this.manageProviderConnections(msg);
       case "get_daemon_config_request":
         this.emit({
           type: "get_daemon_config_response",
@@ -3923,6 +3928,57 @@ export class Session {
         return this.handleWorkspaceMarkUnreadRequest(msg);
       default:
         return undefined;
+    }
+  }
+
+  private async manageProviderConnections({
+    action,
+    requestId,
+  }: Extract<SessionInboundMessage, { type: "provider.connections.manage.request" }>) {
+    try {
+      const manage = async () => {
+        if (action.kind === "remove" || action.kind === "create") {
+          const id = action.id;
+          const [agents, schedules] = await Promise.all([
+            this.agentStorage.listActive(),
+            this.connectionSchedules.list(),
+          ]);
+          const config = this.daemonConfigStore.get();
+          if (
+            agents.some((a) => a.provider === id) ||
+            this.agentManager.listAgents().some((a) => a.provider === id) ||
+            config.agentProfiles?.some((p) => p.provider === id) ||
+            config.metadataGeneration.providers.some((p) => p.provider === id) ||
+            schedules.some((s) => s.target.type !== "agent" && s.target.config.provider === id)
+          ) {
+            throw new ConnectionError(
+              "That provider ID is in use by an agent, schedule or host setting.",
+            );
+          }
+        }
+        return this.providerSnapshotManager.manageProviderConnections(action, (state) =>
+          this.agentManager.updateProviderRegistry(state),
+        );
+      };
+      const result = await (action.kind === "test" || action.kind === "list"
+        ? manage()
+        : this.daemonConfigStore.withProviderMutation(manage));
+      this.emit({
+        type: "provider.connections.manage.response",
+        payload: { requestId, result, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "provider.connections.manage.response",
+        payload: {
+          requestId,
+          result: null,
+          error:
+            error instanceof ConnectionError
+              ? error.message
+              : "Could not access API connection storage. Check the host keyring or master key.",
+        },
+      });
     }
   }
 
@@ -10131,6 +10187,20 @@ export class Session {
     return requested ?? "steer";
   }
 
+  private async validateConnectionSwitch(
+    agentId: string,
+    request: Extract<SessionInboundMessage, { type: "agent.provider.switch.request" }>,
+  ) {
+    const current =
+      this.agentManager.getAgent(agentId)?.provider ??
+      (await this.agentStorage.get(agentId))?.provider;
+    this.agentManager.assertConnectionSwitchAllowed(
+      current,
+      request.provider,
+      request.preserveNativeSession,
+    );
+  }
+
   private async handleAgentProviderSwitchRequest(
     msg: Extract<SessionInboundMessage, { type: "agent.provider.switch.request" }>,
     source?: object,
@@ -10154,6 +10224,7 @@ export class Session {
 
     const agentId = resolved.agentId;
     try {
+      await this.validateConnectionSwitch(agentId, msg);
       const { prompt, uploadedImages } = await resolveAgentPrompt({
         paseoHome: this.paseoHome,
         text: msg.text,
@@ -10162,6 +10233,7 @@ export class Session {
         logger: this.sessionLogger,
       });
       const providerSwitch: QueuedProviderSwitch = {
+        preserveNativeSession: msg.preserveNativeSession,
         provider: msg.provider,
         model: msg.model,
         modeId: msg.modeId,
@@ -10170,6 +10242,7 @@ export class Session {
       };
       const request = {
         kind: "provider_switch",
+        ...(msg.preserveNativeSession ? { preserveNativeSession: true } : {}),
         provider: msg.provider,
         model: msg.model ?? null,
         modeId: msg.modeId ?? null,

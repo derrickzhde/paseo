@@ -241,6 +241,8 @@ export const es: TranslationResources = {
       fileTooLarge: "{{fileName}} is too large (max {{size}})",
     },
     providerSwitch: {
+      connectionHistory:
+        "{{origin}} puede recibir mensajes y resultados de herramientas anteriores de esta sesión.",
       switchingNextMessage: "Cambiando a {{provider}} en el próximo mensaje",
       switchingAfterTurn: "Se cambiará a {{provider}} después de este turno",
     },
@@ -471,6 +473,7 @@ export const es: TranslationResources = {
     },
     providerSwitch: {
       switched: "Cambiado de {{from}} a {{to}}",
+      nativeSession: "Se mantuvo la misma sesión nativa.",
       contextSummary: "{{count}} elementos transferidos ({{chars}} / {{budget}} caracteres)",
       trimmed: "Recortado: {{reasons}}",
       reasonTailWindow: "historial anterior fuera de la ventana",
@@ -3698,6 +3701,53 @@ export const es: TranslationResources = {
           errorMessage: "No se puede eliminar el host",
           localErrorMessage: "Unable to remove localhost connection",
         },
+      },
+    },
+    providerConnections: {
+      title: "Conexiones de API",
+      add: "Añadir conexión",
+      empty: "No hay conexiones de API guardadas",
+      loading: "Cargando conexiones...",
+      label: "Etiqueta",
+      id: "ID de conexión",
+      idHint: "Letras minúsculas, números y guiones. No se puede reutilizar tras eliminarla.",
+      provider: "Proveedor",
+      auth: "Autenticación",
+      authApiKey: "Clave de API",
+      authBearer: "Token Bearer",
+      url: "URL base",
+      urlHint: "HTTPS, o HTTP solo en localhost.",
+      fixedHint:
+        "No se puede cambiar tras crearla. Añade una conexión nueva para usar otra dirección.",
+      models: "Modelos",
+      modelsHint: "Opcional para Claude. Sepáralos con comas.",
+      modelsRequiredHint:
+        "Obligatorio para Codex. Sepáralos con comas; el primero es el predeterminado.",
+      apiKey: "Clave de API o token",
+      apiKeyHint: "Solo escritura. Se guarda en el host de Paseo y no se vuelve a mostrar.",
+      keepKeyHint: "Déjalo en blanco para conservar la clave guardada.",
+      privateFileNotice:
+        "Este host no tiene un almacén de claves seguro. La clave se guarda en un archivo de texto plano que solo puede leer su propietario.",
+      allowPrivateFile: "Permitir guardar la clave en ese archivo privado de este host",
+      save: "Guardar conexión",
+      test: "Probar modelos",
+      remove: "Eliminar conexión",
+      removeTitle: "¿Eliminar {{label}}?",
+      removeMessage:
+        "Los modelos de esta conexión dejarán de estar disponibles y las referencias guardadas a ellos dejarán de funcionar.",
+      saved: "Conexión de API guardada.",
+      removed: "Conexión de API eliminada.",
+      testOk: "Se encontraron {{models}} modelos.",
+      error:
+        "No se pudieron actualizar las conexiones de API. Revisa el host e inténtalo de nuevo.",
+      testFailed: "No se pudieron listar los modelos con esta conexión. Revisa la URL y la clave.",
+      errors: {
+        label: "Introduce una etiqueta.",
+        id: "Usa letras minúsculas, números y guiones, empezando por una letra. El ID debe ser nuevo.",
+        url: "Usa una URL HTTPS, o HTTP en localhost.",
+        models: "Codex necesita al menos un modelo.",
+        apiKey: "Introduce la clave de API.",
+        privateFile: "Permite guardar en el archivo privado para almacenar esta clave.",
       },
     },
     providers: {

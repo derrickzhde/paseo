@@ -45,7 +45,7 @@ interface AttemptScope {
  * it exists; closing at any point runs the attempt's deferred cleanups once.
  */
 function deferredTransport(
-  { local }: { local: boolean },
+  { local, confidential }: { local: boolean; confidential?: () => boolean },
   open: (
     scope: AttemptScope,
   ) => Promise<{ transport: DaemonTransport; describeError?: (error: unknown) => unknown } | null>,
@@ -125,6 +125,9 @@ function deferredTransport(
       return transport?.maxFrameBytes;
     },
     local,
+    get confidential() {
+      return confidential?.();
+    },
     send(data) {
       if (closed || !transport) throw new Error("Host transport is unavailable");
       return transport.send(data);
@@ -166,8 +169,11 @@ export function createHostTransportFactory(
   let securityFloor: SecurityMode | undefined =
     target.kind === "socket" ? target.offer?.minimumSecurityMode : undefined;
   const local = isLocalHostTarget(target);
+  const confidential = () =>
+    target.kind === "ssh" ||
+    (target.offer ? securityFloor === "protected" : target.url.startsWith("wss:"));
   return (attemptOptions) =>
-    deferredTransport({ local }, async (scope) => {
+    deferredTransport({ local, confidential }, async (scope) => {
       let sshTunnel: SshTunnel | null = null;
       let socketTarget: Extract<HostTarget, { kind: "socket" }>;
       if (target.kind === "ssh") {

@@ -835,6 +835,41 @@ describe("enqueueComposerAgentMessage", () => {
     expect(client.calls).toEqual([]);
   });
 
+  it("requires native continuation on both direct and queued connection switches", async () => {
+    const client = createFakeSendClient();
+    const switches: unknown[] = [];
+    client.switchAgentProvider = async (_id, options) => {
+      switches.push(options);
+      return {};
+    };
+    const request = {
+      client,
+      agentId: "agent",
+      text: "keep going",
+      attachments: [],
+      stagedProviderSwitch: {
+        provider: "work",
+        model: "my-model",
+        modeId: null,
+        thinkingOptionId: null,
+        providerOptions: {},
+      },
+      preserveNativeSession: true,
+    };
+    await dispatchComposerAgentMessage({ ...request, submission: createFakeStream() });
+    await enqueueComposerAgentMessage(request);
+    expect(client.calls).toEqual([]);
+    expect(switches).toMatchObject([
+      { provider: "work", preserveNativeSession: true, text: "keep going" },
+      {
+        provider: "work",
+        preserveNativeSession: true,
+        text: "keep going",
+        activeTurnBehavior: "queue",
+      },
+    ]);
+  });
+
   it("queues a staged provider switch with the message so the host runs it on that provider", async () => {
     const client = createFakeSendClient();
     const switches: unknown[] = [];

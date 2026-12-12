@@ -46,6 +46,7 @@ export async function startProviderSwitchTurn(
   let dispatch: PromptDispatchResult | undefined;
   const switched = await agentManager.switchAgentProvider(agentId, {
     toProvider: providerSwitch.provider,
+    preserveNativeSession: providerSwitch.preserveNativeSession,
     model: providerSwitch.model,
     modeId: providerSwitch.modeId,
     thinkingOptionId: providerSwitch.thinkingOptionId,

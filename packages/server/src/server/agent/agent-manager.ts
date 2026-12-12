@@ -263,7 +263,29 @@ export class AgentAlreadyOnProviderError extends Error {
   }
 }
 
+function switchPreviousSessions(
+  context: ProviderSwitchContextSummary,
+  previous: AgentPersistenceHandle[] | undefined,
+  source: AgentPersistenceHandle | null,
+) {
+  return context.nativeSession ? previous : appendUniquePreviousSession(previous, source);
+}
+
+function nativeContinuation() {
+  return {
+    attachment: null,
+    summary: {
+      nativeSession: true,
+      includedItems: 0,
+      truncated: false,
+      charCount: 0,
+      budgetChars: 0,
+    },
+  };
+}
+
 export interface SwitchAgentProviderInput {
+  preserveNativeSession?: boolean;
   toProvider: AgentProvider;
   model?: string | null;
   modeId?: string | null;
@@ -555,6 +577,7 @@ interface AgentManagerRescueTimeouts {
 }
 
 interface ProviderEnabledFlag {
+  managedConnection?: boolean;
   enabled: boolean;
   derivedFromProviderId?: string | null;
 }
@@ -1238,13 +1261,16 @@ function buildSwitchTargetSessionConfig(
     persistedTitle: string | null;
   },
 ): AgentSessionConfig {
+  const original = input.preserveNativeSession ? source.baseConfig : undefined;
+  const modeId = input.modeId ?? original?.modeId;
+  const providerOptions = input.providerOptions ?? original?.providerOptions;
   return stripInternalPaseoMcpServer({
     provider: input.toProvider,
     cwd: source.cwd,
     ...(input.model ? { model: input.model } : {}),
-    ...(input.modeId ? { modeId: input.modeId } : {}),
+    ...(modeId ? { modeId } : {}),
     ...(input.thinkingOptionId ? { thinkingOptionId: input.thinkingOptionId } : {}),
-    ...(input.providerOptions ? { providerOptions: input.providerOptions } : {}),
+    ...(providerOptions ? { providerOptions } : {}),
     ...(source.baseConfig?.toolPolicy ? { toolPolicy: source.baseConfig.toolPolicy } : {}),
     ...(source.baseConfig?.systemPrompt ? { systemPrompt: source.baseConfig.systemPrompt } : {}),
     ...(source.baseConfig?.mcpServers ? { mcpServers: source.baseConfig.mcpServers } : {}),
@@ -2820,7 +2846,8 @@ export class AgentManager {
     if (this.registry) {
       const record = await this.registry.get(agentId);
       if (record) {
-        const previousSessions = appendUniquePreviousSession(
+        const previousSessions = switchPreviousSessions(
+          intent.context,
           record.previousSessions,
           intent.fromPersistence,
         );
@@ -2844,9 +2871,8 @@ export class AgentManager {
   }
 
   /**
-   * Switches an existing Paseo agent to a fresh session on a different provider under the same
-   * `agentId`, preserving visible history, recording a durable `provider_switch` marker, and
-   * returning the handoff-enriched prompt for turn 1 on the new provider.
+   * Moves a chat under its existing agent ID. Managed connections resume one native
+   * session. Other provider switches start a new session with a context handoff.
    */
   switchAgentProvider(
     agentId: string,
@@ -3067,14 +3093,18 @@ export class AgentManager {
       markerRow?.item.type === "provider_switch"
         ? markerRow.item.fromProvider
         : source.fromProvider;
-    const handoff = buildProviderSwitchHandoff({
-      rows: activeTail.rows.filter((row) => row.seq < activeHead.activeSegmentStartSeq),
-      hasOlder: activeTail.hasOlder,
-      fromProvider,
-      toProvider: input.toProvider,
-      agentTitle: source.persistedTitle,
-      cwd: source.cwd,
-    });
+    const handoff =
+      input.preserveNativeSession ||
+      (markerRow?.item.type === "provider_switch" && markerRow.item.context.nativeSession)
+        ? nativeContinuation()
+        : buildProviderSwitchHandoff({
+            rows: activeTail.rows.filter((row) => row.seq < activeHead.activeSegmentStartSeq),
+            hasOlder: activeTail.hasOlder,
+            fromProvider,
+            toProvider: input.toProvider,
+            agentTitle: source.persistedTitle,
+            cwd: source.cwd,
+          });
     const result: SwitchAgentProviderResult = {
       agent,
       handoffPrompt: prependHandoffAttachment(input.prompt, handoff.attachment),
@@ -3157,19 +3187,84 @@ export class AgentManager {
     });
   }
 
-  private async switchAgentProviderUnlocked(
-    agentId: string,
-    input: SwitchAgentProviderInput,
-    markHandedOff: () => void,
-  ): Promise<SwitchAgentProviderResult> {
+  // Check before queueing and again inside the lifecycle lock. A queued choice
+  // can outlive a provider refresh or a preceding connection switch.
+  assertConnectionSwitchAllowed(from: string | undefined, to: string, preserve = false) {
+    const source = from ? this.providerDefinitions.get(from) : undefined;
+    const target = this.providerDefinitions.get(to);
+    if (!preserve) {
+      if (from !== to && (source?.managedConnection || target?.managedConnection))
+        throw new Error(
+          "Use an updated client to continue the native session on a managed connection.",
+        );
+      return;
+    }
+    if (
+      !source?.managedConnection ||
+      !target?.managedConnection ||
+      !source.derivedFromProviderId ||
+      source.derivedFromProviderId !== target.derivedFromProviderId
+    ) {
+      throw new Error("Choose two managed connections for the same agent type.");
+    }
+  }
+
+  private async prepareSwitchSource(agentId: string, input: SwitchAgentProviderInput) {
     this.assertAcceptingAgentRegistrations();
     await this.reconcilePendingProviderSwitchUnlocked(agentId);
 
     const scope: TimelineScope = { agentId };
     const storedRecord = this.registry ? await this.registry.get(agentId) : null;
-    if (input.interruptRunning) await this.interruptRunForSwitch(agentId, input.toProvider);
+    this.assertConnectionSwitchAllowed(
+      this.agents.get(agentId)?.provider ?? storedRecord?.provider,
+      input.toProvider,
+      input.preserveNativeSession,
+    );
+    if (input.interruptRunning && !input.preserveNativeSession)
+      await this.interruptRunForSwitch(agentId, input.toProvider);
     const existingLive = await this.ensureSourceAgentReadyForSwitch(agentId, scope, storedRecord);
     const source = await this.extractSwitchSourceContext(agentId, existingLive, storedRecord);
+
+    const nativeHandle = input.preserveNativeSession ? source.fromPersistence : null;
+    if (input.preserveNativeSession && !nativeHandle?.sessionId) {
+      throw new Error("The native session ID is unavailable. The connection was not changed.");
+    }
+    return { scope, storedRecord, existingLive, source, nativeHandle };
+  }
+
+  private async inspectSwitchTarget(
+    targetSession: AgentSession,
+    storedConfig: AgentSessionConfig,
+    nativeHandle: AgentPersistenceHandle | null,
+  ) {
+    const targetRuntimeInfo = nativeHandle
+      ? await targetSession.getRuntimeInfo()
+      : await targetSession.getRuntimeInfo().catch(() => undefined);
+    const targetPersistence = normalizePersistenceForConfig(
+      targetSession.describePersistence(),
+      storedConfig,
+    );
+    if (
+      nativeHandle &&
+      (targetPersistence?.sessionId !== nativeHandle.sessionId ||
+        (targetRuntimeInfo?.sessionId && targetRuntimeInfo.sessionId !== nativeHandle.sessionId))
+    ) {
+      throw new Error("The provider did not resume the original native session.");
+    }
+    return {
+      targetPersistence,
+      model: targetRuntimeInfo?.model ?? storedConfig.model ?? null,
+      toSessionId: targetPersistence?.sessionId ?? null,
+    };
+  }
+
+  private async switchAgentProviderUnlocked(
+    agentId: string,
+    input: SwitchAgentProviderInput,
+    markHandedOff: () => void,
+  ): Promise<SwitchAgentProviderResult> {
+    const { scope, storedRecord, existingLive, source, nativeHandle } =
+      await this.prepareSwitchSource(agentId, input);
     if (input.toProvider === source.fromProvider) {
       const resumed = await this.tryResumeCommittedEmptySegmentSwitch(
         agentId,
@@ -3214,7 +3309,7 @@ export class AgentManager {
         paseoToolPolicy,
         source.launchEnv,
         {
-          reason: "create",
+          reason: nativeHandle ? "resume" : "create",
           purpose: "interactive",
           workspaceId: source.workspaceId ?? null,
           title: source.persistedTitle,
@@ -3232,28 +3327,34 @@ export class AgentManager {
         own: storedConfig.providerOptions,
       });
 
-      targetSession = await targetClient.createSession(providerLaunchConfig, launchContext);
+      if (nativeHandle) {
+        // Two live runtimes must never own the same native transcript. Reserve
+        // before closing; a refused resume leaves the original saved binding intact.
+        this.assertSourceAgentIdleForSwitch(agentId, existingLive);
+        switchReservation = this.reserveProviderSwitch(agentId, markHandedOff);
+        await this.closeLiveSessionForSwitch(existingLive, agentId);
+        closedExisting = existingLive !== null;
+        targetSession = await targetClient.resumeSession(
+          { ...nativeHandle, provider: input.toProvider },
+          providerLaunchConfig,
+          launchContext,
+        );
+      } else {
+        targetSession = await targetClient.createSession(providerLaunchConfig, launchContext);
+      }
       await this.requireExternalMcpSupport(targetSession, providerLaunchConfig, launchContext);
-      const targetRuntimeInfo = await targetSession.getRuntimeInfo().catch(() => undefined);
-      const targetPersistence = normalizePersistenceForConfig(
-        targetSession.describePersistence(),
+      const { targetPersistence, model, toSessionId } = await this.inspectSwitchTarget(
+        targetSession,
         storedConfig,
+        nativeHandle,
       );
-
-      // Re-verify idle right before committing/closing the source session, then immediately
-      // reserve exclusive switch admission without yielding so no turn or rewind can sneak in
-      // and waitForAgentEvent follows this chat seamlessly through session replacement.
-      this.assertSourceAgentIdleForSwitch(agentId, existingLive);
-      switchReservation = this.reserveProviderSwitch(agentId, markHandedOff);
-
-      // Read handoff AFTER reserving switch admission and settling any open rewind so
-      // the marker context and first prompt reflect the exact active history.
-      const handoff = await this.buildActiveSwitchHandoff(
-        scope,
-        existingLive,
-        source,
-        input.toProvider,
-      );
+      if (!switchReservation) {
+        this.assertSourceAgentIdleForSwitch(agentId, existingLive);
+        switchReservation = this.reserveProviderSwitch(agentId, markHandedOff);
+      }
+      const handoff = nativeHandle
+        ? nativeContinuation()
+        : await this.buildActiveSwitchHandoff(scope, existingLive, source, input.toProvider);
 
       intent = await this.timeline.beginProviderSwitch(scope, {
         messageId: input.messageId,
@@ -3266,8 +3367,10 @@ export class AgentManager {
         context: handoff.summary,
       });
 
-      await this.closeLiveSessionForSwitch(existingLive, agentId);
-      closedExisting = existingLive !== null;
+      if (!nativeHandle) {
+        await this.closeLiveSessionForSwitch(existingLive, agentId);
+        closedExisting = existingLive !== null;
+      }
       this.assertAcceptingAgentRegistrations();
 
       const markerItem: ProviderSwitchTimelineItem = {
@@ -3275,9 +3378,9 @@ export class AgentManager {
         fromProvider: source.fromProvider,
         toProvider: input.toProvider,
         fromModel: source.fromModel,
-        toModel: targetRuntimeInfo?.model ?? storedConfig.model ?? null,
+        toModel: model,
         fromSessionId: source.fromPersistence?.sessionId ?? null,
-        toSessionId: targetPersistence?.sessionId ?? null,
+        toSessionId,
         context: handoff.summary,
       };
       const markerSeq = await this.commitProviderSwitchMarker(
@@ -3289,7 +3392,8 @@ export class AgentManager {
       );
       committed = true;
 
-      const previousSessions = appendUniquePreviousSession(
+      const previousSessions = switchPreviousSessions(
+        handoff.summary,
         storedRecord?.previousSessions,
         source.fromPersistence,
       );
@@ -4972,7 +5076,11 @@ export class AgentManager {
     agent: ActiveManagedAgent,
     prompt: AgentPromptInput,
   ): Promise<AgentPromptInput> {
-    if (promptHasChatHistoryAttachment(prompt)) return prompt;
+    if (
+      this.providerDefinitions.get(agent.provider)?.managedConnection ||
+      promptHasChatHistoryAttachment(prompt)
+    )
+      return prompt;
     const scope: TimelineScope = { agentId: agent.id };
     const head = await this.timeline.describe(scope);
     if (!head || head.activeSegmentStartSeq <= 0) return prompt;
@@ -4984,18 +5092,20 @@ export class AgentManager {
     );
     if (hasAcceptedSegmentPrompt) return prompt;
 
-    const beforePage = await this.timeline.fetch(scope, {
-      direction: "before",
-      cursor: { epoch: head.epoch, seq: head.activeSegmentStartSeq },
-      limit: HANDOFF_TAIL_LIMIT,
-      wholeTurns: true,
-    });
     const markerPage = await this.timeline.fetch(scope, {
       direction: "before",
       cursor: { epoch: head.epoch, seq: head.activeSegmentStartSeq + 1 },
       limit: 1,
     });
     const markerRow = markerPage.rows.find((r) => r.seqStart === head.activeSegmentStartSeq);
+    if (markerRow?.item.type === "provider_switch" && markerRow.item.context.nativeSession)
+      return prompt;
+    const beforePage = await this.timeline.fetch(scope, {
+      direction: "before",
+      cursor: { epoch: head.epoch, seq: head.activeSegmentStartSeq },
+      limit: HANDOFF_TAIL_LIMIT,
+      wholeTurns: true,
+    });
     const fromProvider =
       markerRow?.item.type === "provider_switch" ? markerRow.item.fromProvider : agent.provider;
     const stored = this.registry ? await this.registry.get(agent.id) : null;

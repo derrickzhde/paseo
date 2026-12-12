@@ -323,6 +323,93 @@ test("bundled fx requires a config entry and lists models instead of its provide
   }
 }, 60000);
 
+test("managed API connections publish aliases without credentials and reload safely", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-managed-api-"));
+  const master = path.join(root, "master");
+  await writeFile(master, Buffer.alloc(32, 7), { mode: 0o600 });
+  vi.stubEnv("PASEO_PROVIDER_KEY_FILE", master);
+  const options = { paseoHomeRoot: root, cleanup: false, mcpEnabled: false };
+  let daemon = await createTestPaseoDaemon(options);
+  const connect = async () => {
+    const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+    await client.connect();
+    return client;
+  };
+  let client = await connect();
+  const apiKey = "private-test-marker-638";
+  const id = "codex-company";
+  try {
+    expect(client.getLastServerInfoMessage()?.features?.providerConnections).toBe(true);
+    expect(client.getLastServerInfoMessage()?.features?.nativeConnectionSwitch).toBe(true);
+    const result = await client.manageProviderConnections({
+      kind: "create",
+      id,
+      label: "Company",
+      provider: "codex",
+      baseUrl: "https://proxy.example.test/v1",
+      auth: "bearer",
+      models: ["test-model"],
+      apiKey,
+    });
+    expect(result.connections).toMatchObject([{ id, hasApiKey: true, enabled: true }]);
+    const config = await client.patchDaemonConfig({ providers: { [id]: { enabled: false } } });
+    const snapshot = await client.getProvidersSnapshot();
+    expect(snapshot.entries.find((entry) => entry.provider === id)).toMatchObject({
+      managedConnection: { provider: "codex", origin: "https://proxy.example.test" },
+      source: "custom",
+      enabled: false,
+    });
+    expect(
+      JSON.stringify([result, snapshot, config, await client.getDaemonConfig()]),
+    ).not.toContain(apiKey);
+    expect(await readFile(path.join(daemon.paseoHome, "config.json"), "utf8")).not.toContain(
+      apiKey,
+    );
+    await client.close();
+    await daemon.close();
+    daemon = await createTestPaseoDaemon({
+      ...options,
+      providerOverrides: { [id]: { enabled: false } },
+    });
+    client = await connect();
+    const { connections } = await client.manageProviderConnections({ kind: "list" });
+    expect(connections).toMatchObject([
+      { id, enabled: false, revision: result.connections[0]!.revision },
+    ]);
+    await client.patchDaemonConfig({ providers: { [id]: { enabled: true } } });
+    expect((await client.manageProviderConnections({ kind: "list" })).connections[0]?.enabled).toBe(
+      true,
+    );
+    const update = {
+      kind: "update" as const,
+      id,
+      revision: connections[0]!.revision,
+      models: ["updated"],
+      label: "Edited",
+    };
+    const updates = await Promise.allSettled([
+      client.manageProviderConnections(update),
+      client.manageProviderConnections(update),
+    ]);
+    expect(updates.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    const latest = await client.manageProviderConnections({ kind: "list" });
+    expect(latest.connections[0]?.label).toBe("Edited");
+    await client.manageProviderConnections({
+      kind: "remove",
+      id,
+      revision: latest.connections[0]!.revision,
+    });
+    expect(
+      (await client.getProvidersSnapshot()).entries.some((entry) => entry.provider === id),
+    ).toBe(false);
+  } finally {
+    await client.close();
+    await daemon.close();
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60000);
+
 test("bundled Hoplite requires a config entry and removal survives restart", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "paseo-hoplite-optin-"));
   const record = path.join(root, "launches.txt");

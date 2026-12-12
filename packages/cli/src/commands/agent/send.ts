@@ -33,6 +33,7 @@ export const agentSendSchema: OutputSchema<AgentSendResult> = {
 
 export interface AgentSendOptions extends CommandOptions {
   behavior?: AgentActiveTurnBehavior;
+  connection?: string;
   wait?: boolean;
   image?: string[];
   prompt?: string;
@@ -44,6 +45,10 @@ export function addSendOptions(cmd: Command): Command {
     .description("Send a message/task to an existing agent")
     .argument("<id>", "Agent ID (or prefix)")
     .argument("[prompt]", "The message to send")
+    .option(
+      "--connection <id>",
+      "Continue the same native session on a managed connection. The new endpoint may receive prior messages and tool results. Use --behavior queue to wait for a running turn.",
+    )
     .option("--prompt <text>", "Provide the message inline as a flag")
     .option("--prompt-file <path>", "Read the message from a UTF-8 text file")
     .option("--image <path>", "Attach image(s) to the message", collectMultiple, [])
@@ -189,6 +194,25 @@ function sendReceiptMessage(receipt: AgentMessageReceipt): string {
   return receipt.guidance ?? "Message queued for delivery after the current turn ends";
 }
 
+function validateConnectionSend(options: AgentSendOptions, sourceAgentId: string | undefined) {
+  if (options.connection === undefined) return;
+  if (!options.connection.trim())
+    throw {
+      code: "MISSING_CONNECTION",
+      message: "A managed connection ID is required.",
+    } satisfies CommandError;
+  if (sourceAgentId)
+    throw {
+      code: "AGENT_CONNECTION_SWITCH",
+      message: "An agent-sent message cannot switch connections. Use the chat's provider picker.",
+    } satisfies CommandError;
+  if (options.behavior && options.behavior !== "queue")
+    throw {
+      code: "INVALID_SWITCH_BEHAVIOR",
+      message: "A connection switch runs between turns. Use --behavior queue or omit --behavior.",
+    } satisfies CommandError;
+}
+
 export async function runSendCommand(
   agentIdArg: string,
   prompt: string | undefined,
@@ -205,6 +229,8 @@ export async function runSendCommand(
     throw error;
   }
 
+  const sourceAgentId = process.env.PASEO_AGENT_ID?.trim() || undefined;
+  validateConnectionSend(options, sourceAgentId);
   const promptInput = await resolvePromptInput({
     promptArgument: prompt,
     promptOption: options.prompt,
@@ -218,16 +244,22 @@ export async function runSendCommand(
     const images =
       options.image && options.image.length > 0 ? await readImageFiles(options.image) : undefined;
 
-    const sourceAgentId = process.env.PASEO_AGENT_ID?.trim() || undefined;
-    // Send the message
-    const receipt = await client.sendAgentMessage(agentIdArg, promptInput, {
-      images,
-      sourceAgentId,
-      activeTurnBehavior: options.behavior,
-    });
+    const receipt = options.connection
+      ? await client.switchAgentProvider(agentIdArg, {
+          provider: options.connection,
+          preserveNativeSession: true,
+          text: promptInput,
+          images,
+          ...(options.behavior === "queue" ? { activeTurnBehavior: "queue" } : {}),
+        })
+      : await client.sendAgentMessage(agentIdArg, promptInput, {
+          images,
+          sourceAgentId,
+          activeTurnBehavior: options.behavior,
+        });
 
-    // If --no-wait, return immediately
-    if (options.wait === false) {
+    // A queued switch can still be held. The current turn finishing does not confirm delivery.
+    if (options.wait === false || (options.connection && receipt.deliveryStatus === "queued")) {
       await client.close();
 
       return {
