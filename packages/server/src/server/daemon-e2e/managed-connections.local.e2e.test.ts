@@ -97,8 +97,30 @@ test.each(["claude", "codex"] as const)(
     const requests: Array<{ id: string; correctKey: boolean; history: boolean; next: boolean }> =
       [];
     const gate = Promise.withResolvers<void>();
+    const usageRequests: string[] = [];
+    const delayedUsage = Promise.withResolvers<void>();
+    const releaseUsage = Promise.withResolvers<void>();
     const endpoint = createServer(async (req, res) => {
       const [, id, version, method] = req.url?.split(/[/?]/) ?? [];
+      if (method === "usage" && req.method === "GET") {
+        if (req.headers.authorization !== `Bearer usage-only-${id}`) {
+          res.writeHead(401).end();
+          return;
+        }
+        usageRequests.push(id);
+        if (usageRequests.length === 3) {
+          delayedUsage.resolve();
+          await releaseUsage.promise;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            mode: "quota_limited",
+            rate_limits: [{ window: "5h", used: id.endsWith("-first") ? 1 : 8, limit: 10 }],
+          }),
+        );
+        return;
+      }
       if (
         req.method !== "POST" ||
         version !== "v1" ||
@@ -160,7 +182,44 @@ test.each(["claude", "codex"] as const)(
       title: "Connection test",
     });
     const current = async () => (await client.fetchAgent(agent.id))?.agent;
+    const listUsage = async (connection: string, forceRefresh = false) =>
+      (
+        await client.listUsageReports({
+          agentId: agent.id,
+          expectedConnectionId: connection,
+          forceRefresh,
+        })
+      ).reports;
+    expect(await listUsage(a, true)).toMatchObject([
+      { sourceLabel: a, report: { status: "unavailable", problem: { kind: "no_quota" } } },
+    ]);
+    expect(usageRequests).toEqual([]);
+    const addSource = async (id: string) => {
+      const baseUrl = `http://127.0.0.1:${address.port}/reports-${id}/v1`;
+      const { sources } = await client.manageUsageSources({
+        kind: "add",
+        template: "sub2api",
+        baseUrl,
+        label: id,
+        authorizedUrl: baseUrl + "/usage",
+        apiKey: "usage-only-reports-" + id,
+      });
+      const sourceId = sources.find((source) => source.label === id)!.id;
+      await client.manageUsageSources({ kind: "link", connectionId: id, sourceId });
+      return sourceId;
+    };
+    const first = await addSource(a);
+    const second = await addSource(b);
+    const firstReport = { sourceId: `managed.${first}`, report: { windows: [{ usedPct: 10 }] } };
+    const secondReport = { sourceId: `managed.${second}`, report: { windows: [{ usedPct: 80 }] } };
+    expect(await listUsage(a)).toMatchObject([firstReport]);
+    expect(usageRequests).toHaveLength(2);
     let originalId: string | undefined;
+    const lateReports: string[] = [];
+    const pending = client.listUsageReports({ agentId: agent.id, forceRefresh: true }, (report) =>
+      lateReports.push(report.id),
+    );
+    await delayedUsage.promise;
     try {
       await client.sendAgentMessage(agent.id, "paseo-first-turn");
       await expect.poll(() => requests.length, { timeout: 20000 }).toBe(1);
@@ -173,18 +232,38 @@ test.each(["claude", "codex"] as const)(
         text: "paseo-next-turn",
       });
       expect(receipt.deliveryStatus).toBe("queued");
-      expect((await current())?.provider).toBe(a);
+      expect(await current()).toMatchObject({ provider: a, usageConnectionId: a });
+      expect(await listUsage(a)).toMatchObject([firstReport]);
     } finally {
       gate.resolve();
     }
     await expect.poll(() => requests.length, { timeout: 20000 }).toBe(2);
     expect((await client.waitForFinish(agent.id, 20000)).status).toBe("idle");
-    const expected = { provider: b, currentModeId: modeId, persistence: { sessionId: originalId } };
+    const expected = {
+      provider: b,
+      usageConnectionId: b,
+      currentModeId: modeId,
+      persistence: { sessionId: originalId },
+    };
+    releaseUsage.resolve();
+    await expect(pending).rejects.toThrow(/connection or usage link changed/);
+    expect(lateReports).toEqual([]);
+    await expect(listUsage(a, true)).rejects.toThrow(/connection changed/);
+    expect(await listUsage(b, true)).toMatchObject([secondReport]);
+    expect(usageRequests).toEqual([`reports-${a}`, `reports-${b}`, `reports-${a}`, `reports-${b}`]);
     expect(await current()).toMatchObject(expected);
     await client.refreshAgent(agent.id);
     await client.sendAgentMessage(agent.id, "paseo-final-turn");
     expect((await client.waitForFinish(agent.id, 20000)).status).toBe("idle");
     expect(await current()).toMatchObject(expected);
+    expect(await listUsage(b)).toMatchObject([secondReport]);
+    await client.manageUsageSources({ kind: "link", connectionId: b, sourceId: first });
+    expect(await listUsage(b)).toMatchObject([firstReport]);
+    await client.manageUsageSources({ kind: "link", connectionId: b, sourceId: null });
+    expect(await listUsage(b, true)).toMatchObject([
+      { sourceLabel: b, report: { status: "unavailable" } },
+    ]);
+    expect(usageRequests).toHaveLength(4);
     expect(requests).toEqual([
       { id: a, correctKey: true, history: true, next: false },
       { id: b, correctKey: true, history: true, next: true },

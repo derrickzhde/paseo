@@ -133,6 +133,7 @@ export class PluginService {
         home,
         this.usageSources,
         () => this.configStore.get().usage?.enabled !== false,
+        (id) => this.dependencies.usageAgents?.hasSavedConnection?.(id) === true,
       );
     } catch {
       this.logger.error("Cannot open usage sources. Check the host credential store.");
@@ -314,8 +315,48 @@ export class PluginService {
     return [...this.providers.values()].sort((left, right) => left.id.localeCompare(right.id));
   }
 
-  listUsageReports(options?: ListUsageReportsOptions) {
-    return this.usageSources.listReports(options);
+  async listUsageReports(options: ListUsageReportsOptions = {}): Promise<UsageReportEntry[]> {
+    const { agentId, expectedConnectionId, reportIds } = options;
+    if (agentId !== undefined && reportIds !== undefined)
+      throw new Error("agentId and reportIds cannot be combined");
+    const resolve = this.dependencies.usageAgents?.managedConnectionId;
+    const connectionId = agentId === undefined ? undefined : await resolve?.(agentId);
+    if (expectedConnectionId !== undefined && expectedConnectionId !== connectionId)
+      throw new Error("The active connection changed. Refresh usage.");
+    if (!connectionId || !agentId) return this.usageSources.listReports(options);
+
+    // Always resolve the committed provider before consulting the account cache.
+    // In particular, a managed connection with no link must not discover a local login.
+    const reportId = this.managedUsageSources?.reportIdFor(connectionId);
+    const report = reportId
+      ? (
+          await this.usageSources.listReports({
+            reportIds: [reportId],
+            forceRefresh: options.forceRefresh,
+          })
+        )[0]
+      : undefined;
+    if (
+      (await resolve?.(agentId)) !== connectionId ||
+      this.managedUsageSources?.reportIdFor(connectionId) !== reportId
+    )
+      throw new Error("The active connection or usage link changed. Refresh usage.");
+    const entry: UsageReportEntry = report
+      ? { ...report, sourceLabel: `${connectionId} · ${report.sourceLabel}` }
+      : {
+          id: `connection.${connectionId}:unlinked`,
+          sourceId: `connection.${connectionId}`,
+          sourceLabel: connectionId,
+          account: {},
+          fetchedAt: new Date().toISOString(),
+          refresh: "manual",
+          report: {
+            status: "unavailable",
+            problem: { kind: "no_quota", detail: `No usage source linked to ${connectionId}.` },
+          },
+        };
+    options.onReport?.(entry);
+    return [entry];
   }
 
   resolveTargetUsageReports(...args: Parameters<UsageSourceRegistry["resolveTargetReports"]>) {

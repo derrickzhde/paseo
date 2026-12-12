@@ -354,6 +354,7 @@ test("vm2api modes require separate consent and refresh only their own URL after
   let { daemon, client } = await start();
   try {
     expect(client.getLastServerInfoMessage()?.features?.vm2apiUsage).toBe(true);
+    expect(client.getLastServerInfoMessage()?.features?.usageConnectionLinks).toBe(true);
     await expect(client.manageUsageSources({ ...add, vm2apiMode: "upstream" })).rejects.toThrow(
       "authorization",
     );
@@ -377,6 +378,48 @@ test("vm2api modes require separate consent and refresh only their own URL after
       { template: "vm2api", vm2apiMode: "quota", endpoint: add.authorizedUrl },
       { template: "vm2api", vm2apiMode: "upstream", endpoint: baseUrl + "/usage" },
     ]);
+    for (const id of ["api1", "api2"]) {
+      await client.manageProviderConnections({
+        kind: "create",
+        id,
+        provider: "codex",
+        auth: "bearer",
+        baseUrl,
+        label: id,
+        apiKey: "model-credential-" + id,
+        models: ["gpt-5.4"],
+      });
+    }
+    const link = (connectionId: string, sourceId: string | null) =>
+      client.manageUsageSources({ kind: "link", connectionId, sourceId });
+    const keyId = added.sources[0]!.id;
+    const planId = added.sources[1]!.id;
+    await expect(link("codex", keyId)).rejects.toThrow("connection");
+    await expect(link("api1", "unknown")).rejects.toThrow("missing");
+    await Promise.all([link("api1", keyId), link("api2", keyId)]);
+    const both = await client.manageUsageSources({ kind: "list" });
+    expect(both.sources[0]?.connectionIds?.sort()).toEqual(["api1", "api2"]);
+    const notices: unknown[] = [];
+    const feed = client.observeEvents(["status.usage_links_changed"]);
+    feed.subscribe({
+      snapshot: () => {},
+      update: (message) => {
+        if (message.type === "status" && message.payload.status === "usage_links_changed")
+          notices.push(message.payload);
+      },
+    });
+    await feed.ready;
+    const linked = await link("api2", planId);
+    await expect
+      .poll(() => notices)
+      .toEqual([{ status: "usage_links_changed", subscriptionId: expect.any(String) }]);
+    await feed.release();
+    expect(linked.sources).toMatchObject([
+      { connectionIds: ["api1"] },
+      { connectionIds: ["api2"] },
+    ]);
+    expect(JSON.stringify(linked)).not.toContain("model-credential-");
+    expect(calls).toHaveLength(2);
     const { reports } = await client.listUsageReports();
     const plan = reports.find((entry) => entry.account.label === "Plan")!;
     expect(plan).toMatchObject({
@@ -400,7 +443,7 @@ test("vm2api modes require separate consent and refresh only their own URL after
     await client.close();
     await daemon.close();
     ({ daemon, client } = await start());
-    expect(await client.manageUsageSources({ kind: "list" })).toEqual(added);
+    expect(await client.manageUsageSources({ kind: "list" })).toEqual(linked);
     expect((await client.listUsageReports()).reports.map((r) => r.report.status)).toEqual([
       "not_fetched",
       "not_fetched",
@@ -410,6 +453,19 @@ test("vm2api modes require separate consent and refresh only their own URL after
     expect(refreshed.reports).toMatchObject([
       { report: { windows: [{ usedPct: 3 }, { usedPct: 41 }], balances: [] } },
     ]);
+    await client.manageUsageSources({ kind: "remove", id: keyId });
+    const first = (await client.manageProviderConnections({ kind: "list" })).connections.find(
+      (c) => c.id === "api2",
+    )!;
+    await client.manageProviderConnections({
+      kind: "remove",
+      id: "api2",
+      revision: first.revision,
+    });
+    expect((await client.manageUsageSources({ kind: "list" })).sources).toMatchObject([
+      { id: planId, connectionIds: [] },
+    ]);
+    await expect(link("api2", planId)).rejects.toThrow("connection");
     expect(calls).toEqual(["/team/v1/me/quota", "/team/v1/usage", "/team/v1/usage"]);
   } finally {
     await client.close();

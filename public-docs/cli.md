@@ -48,7 +48,11 @@ For OpenRouter, set `OPENROUTER_API_KEY` in the daemon’s environment to show w
 
 ### Add a usage API account
 
-A host administrator can add a gateway account without a plugin under **Usage → Settings → API sources**. Turn on **Check usage**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see. These cards appear in host Usage only.
+A host administrator can add a gateway account without a plugin under **Usage → Settings → API sources**. Turn on **Check usage**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see.
+
+Under **Usage → Settings → Connection links**, choose one saved usage source for each managed API connection. Several connections can share a source. Paseo keeps the usage key separate from the agent key. Linking makes no gateway request.
+
+For a managed agent, the context details, sidebar and Usage panel on the same host follow its active connection. A queued switch takes effect when the agent changes connections. An unlinked connection shows its ID and a message. Host settings and `paseo usage ls` still list all accounts.
 
 | Template                 | Example base URL                      | GET route                 | Reported values                                                                                                                                                                            |
 | ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -66,12 +70,15 @@ The CLI preserves path prefixes. Omit `--authorize-url` to see the destination i
 paseo usage source add --template sub2api --base-url https://gateway.example/v1 \
   --label Work --authorize-url https://gateway.example/v1/usage --key-stdin < /path/to/key
 paseo usage source ls
+paseo usage source link "$CONNECTION_ID" "$SOURCE_ID"
+paseo usage ls --agent "$AGENT_ID" --refresh
+paseo usage source unlink "$CONNECTION_ID"
 paseo usage ls
 paseo usage inspect "$REPORT_ID" --refresh
 paseo usage source remove "$SOURCE_ID" --yes
 ```
 
-Add checks the response before saving. Missing metrics stay absent. For a different response format, use a [usage plugin](/docs/plugins/reference#usage-sources). The first report stays in memory until you refresh it or restart the host. After a restart, refresh the card to fetch it again. Use the report ID from `usage ls` to refresh, and the source ID from `usage source ls` to remove the saved account.
+Add checks the response before saving. Missing metrics stay absent. Use `paseo provider connection ls` for connection IDs. `paseo usage source ls` shows saved source IDs and their linked connections. For a different response format, use a [usage plugin](/docs/plugins/reference#usage-sources). The first report stays in memory until you refresh it or restart the host. After a restart, refresh the card to fetch it again. Use the report ID from `usage ls` to refresh, and the source ID from `usage source ls` to remove the saved account.
 
 The host uses the managed connection key storage mechanism with a separate usage file. A key entered here is independent of the key an agent uses. If the host offers only a private plaintext file, saving requires explicit consent in the app or `--allow-private-file` in the CLI.
 

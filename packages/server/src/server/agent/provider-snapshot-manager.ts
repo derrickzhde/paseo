@@ -992,6 +992,10 @@ export class ProviderSnapshotManager {
       : {};
   }
 
+  hasSavedConnection(id: string) {
+    return !!this.connections?.ids().includes(id);
+  }
+
   isManagedConnection(id: string) {
     return !!this.connections?.get(id) || !!this.connections?.retired(id);
   }

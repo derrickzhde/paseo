@@ -27,6 +27,8 @@ interface Options extends CommandOptions {
   label?: string;
   allowPrivateFile?: boolean;
   yes?: boolean;
+  connectionId?: string;
+  sourceId?: string;
 }
 const schema: OutputSchema<ManagedUsageSource> = {
   idField: "id",
@@ -36,6 +38,7 @@ const schema: OutputSchema<ManagedUsageSource> = {
     { header: "TEMPLATE", field: "template" },
     { header: "MODE", field: "vm2apiMode" },
     { header: "ENDPOINT", field: "endpoint" },
+    { header: "CONNECTION IDS", field: "connectionIds" },
   ],
 };
 const result = (sources: ManagedUsageSource[]): ListResult<ManagedUsageSource> => ({
@@ -81,6 +84,7 @@ function sourceError(error: unknown) {
     credentials: "The usage endpoint rejected the key.",
     unreachable: "Cannot reach the usage endpoint. Check the URL. Redirects are refused.",
     invalid: "Check the label and key. The same endpoint and key cannot be added twice.",
+    connection: "Choose an existing managed API connection ID.",
     storage: "Check the host credential store. Plaintext fallback requires --allow-private-file.",
     missing: "Usage source no longer exists.",
     authorization: "Authorize the exact usage endpoint.",
@@ -91,7 +95,7 @@ function sourceError(error: unknown) {
 }
 
 export async function runUsageSource(
-  action: "list" | "add" | "remove",
+  action: "list" | "add" | "remove" | "link" | "unlink",
   id: string | undefined,
   options: Options,
 ): Promise<ListResult<ManagedUsageSource>> {
@@ -100,12 +104,19 @@ export async function runUsageSource(
     const features = client.getLastServerInfoMessage()?.features;
     if (features?.managedUsageSources !== true)
       throw new Error("Use an updated host and an administrator account to manage usage sources.");
+    if ((action === "link" || action === "unlink") && features.usageConnectionLinks !== true)
+      throw new Error("Update the Paseo host to link usage sources to connections.");
     if (options.template === "vm2api" && features.vm2apiUsage !== true)
       throw new Error("Update the Paseo host to add vm2api usage sources.");
     let request: ManageUsageSourcesAction;
     if (action === "remove") {
       if (!id || !options.yes) throw new Error("Remove requires a source ID and --yes.");
       request = { kind: "remove", id };
+    } else if (action === "link" || action === "unlink") {
+      if (!options.connectionId) throw new Error("A connection ID is required.");
+      const sourceId = action === "unlink" ? null : options.sourceId;
+      if (sourceId === undefined || sourceId === "") throw new Error("Link requires a source ID.");
+      request = { kind: "link", connectionId: options.connectionId, sourceId };
     } else request = action === "list" ? { kind: "list" } : addRequest(options);
     const response = await client.manageUsageSources(request).catch((error) => {
       throw sourceError(error);
@@ -153,11 +164,25 @@ export function addUsageSourceCommand(usage: Command): void {
   );
   const remove = source.command("remove");
   remove.description("Remove a managed usage source");
-  remove.argument("<id>");
+  remove.arguments("<id>");
   remove.requiredOption("--yes");
   common(remove).action(
     withOutput((id: string, options: Options, _command: Command) =>
       runUsageSource("remove", id, options),
+    ),
+  );
+  const link = source.command("link").description("Link a usage source to a connection");
+  link.arguments("<connection-id> <source-id>");
+  common(link).action(
+    withOutput((connectionId: string, sourceId: string, options: Options, _command: Command) =>
+      runUsageSource("link", undefined, { ...options, connectionId, sourceId }),
+    ),
+  );
+  const unlink = source.command("unlink").description("Unlink a usage source from a connection");
+  unlink.arguments("<connection-id>");
+  common(unlink).action(
+    withOutput((connectionId: string, options: Options, _command: Command) =>
+      runUsageSource("unlink", undefined, { ...options, connectionId }),
     ),
   );
 }

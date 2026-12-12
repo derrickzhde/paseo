@@ -16,9 +16,11 @@ export function AgentUsage({
   serverId,
   agentId,
   refreshable,
+  standalone = false,
 }: {
   serverId: string;
   agentId: string;
+  standalone?: boolean;
   /** Whether each card has a Refresh button; a surface that cannot be pressed hides it. */
   refreshable: boolean;
 }) {
@@ -27,11 +29,12 @@ export function AgentUsage({
   if (view.kind === "none") return null;
   return (
     <>
-      <View style={styles.divider} />
+      {standalone ? null : <View style={styles.divider} />}
       {view.kind === "ready" ? (
         <AgentUsageCards
           serverId={serverId}
           agentId={agentId}
+          compact={!standalone}
           reports={view.reports}
           refreshable={refreshable}
         />
@@ -48,11 +51,13 @@ function AgentUsageCards({
   serverId,
   agentId,
   reports,
+  compact,
   refreshable,
 }: {
   serverId: string;
   agentId: string;
   reports: readonly UsageReportEntry[];
+  compact: boolean;
   refreshable: boolean;
 }) {
   const { display } = useUsageDisplay(reports);
@@ -64,7 +69,7 @@ function AgentUsageCards({
       agentId={agentId}
       entry={entry}
       display={display}
-      compact
+      compact={compact}
       pinnable={false}
       refreshable={refreshable}
     />

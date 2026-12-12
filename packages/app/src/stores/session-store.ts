@@ -96,6 +96,7 @@ export interface Agent {
   persistence: AgentPersistenceHandle | null;
   runtimeInfo?: AgentRuntimeInfo;
   usageScopeKey?: string;
+  usageConnectionId?: string;
   lastUsage?: AgentUsage;
   /** What the provider reports about the session, as label and value rows. */
   sessionMetrics?: AgentMetric[];

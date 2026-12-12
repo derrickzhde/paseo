@@ -19,6 +19,7 @@ const recordSchema = z
     label: z.string().trim().min(1).max(256),
     template: UsageSourceTemplateSchema,
     vm2apiMode: Vm2apiUsageModeSchema.optional(),
+    connectionIds: z.array(z.string()).optional(),
     endpoint: z.string().max(2048),
     apiKey: z.string().regex(/^[!-~]{1,8192}$/),
   })
@@ -37,6 +38,7 @@ const errors = {
   unreachable: "Cannot reach the authorized usage endpoint.",
   unsupported: "Usage response does not match the selected template.",
   invalid: "Invalid usage source.",
+  connection: "Choose an existing managed API connection.",
   authorization: "Authorize the exact usage endpoint before sending the key.",
   storage: "Check usage source storage on the host.",
   missing: "Usage source no longer exists.",
@@ -107,16 +109,25 @@ function makeAccount(action: Add, storage: ProviderConnectionVault["storage"]): 
 
 export class ManagedUsageSources {
   private readonly serialize = pLimit(1);
+  private readonly linkListeners = new Set<() => void>();
   private constructor(
     private readonly vault: ProviderConnectionVault,
     private readonly registry: UsageSourceRegistry,
     private readonly enabled: () => boolean,
     private accounts: Account[],
+    private readonly hasConnection: (id: string) => boolean,
   ) {}
-  static async open(home: string, registry: UsageSourceRegistry, enabled: () => boolean) {
+  static async open(
+    home: string,
+    registry: UsageSourceRegistry,
+    enabled: () => boolean,
+    hasConnection: (id: string) => boolean,
+  ) {
     const vault = new ProviderConnectionVault(home, "usage-sources.json");
     const accounts = z.array(recordSchema).parse((await vault.read()) ?? []);
-    const sources = new ManagedUsageSources(vault, registry, enabled, accounts);
+    const links = accounts.flatMap((account) => account.connectionIds ?? []);
+    if (new Set(links).size !== links.length) throw new UsageSourceError("storage");
+    const sources = new ManagedUsageSources(vault, registry, enabled, accounts, hasConnection);
     for (const account of accounts) sources.register(account);
     return sources;
   }
@@ -130,7 +141,8 @@ export class ManagedUsageSources {
       account.label,
       async () => {
         if (!this.enabled()) return { status: "error", error: errors.disabled };
-        if (!this.accounts.includes(account)) return { status: "error", error: errors.missing };
+        if (!this.accounts.some((current) => current.id === account.id))
+          return { status: "error", error: errors.missing };
         try {
           return await readReport(account);
         } catch (error) {
@@ -144,14 +156,46 @@ export class ManagedUsageSources {
     );
   }
 
+  // A link only chooses a previously authorized manual report. Never forward a
+  // launch credential to a usage endpoint or infer account identity from a URL.
+  reportIdFor(connectionId: string): string | undefined {
+    if (!this.hasConnection(connectionId)) return undefined;
+    const source = this.accounts.find((account) => account.connectionIds?.includes(connectionId));
+    return source ? `managed.${source.id}:account` : undefined;
+  }
+
+  // Only announce that associations changed. The mapping stays on the admin RPC.
+  subscribeLinks(listener: () => void): () => void {
+    this.linkListeners.add(listener);
+    return () => this.linkListeners.delete(listener);
+  }
+
+  private async link(connectionId: string, sourceId: string | null) {
+    if (!this.hasConnection(connectionId)) throw new UsageSourceError("connection");
+    if (sourceId !== null && !this.accounts.some((account) => account.id === sourceId))
+      throw new UsageSourceError("missing");
+    const next = this.accounts.map((account) => {
+      const ids = account.connectionIds ?? [];
+      const shouldLink = account.id === sourceId;
+      if (ids.includes(connectionId) === shouldLink) return account;
+      const connectionIds = shouldLink
+        ? [...ids, connectionId]
+        : ids.filter((id) => id !== connectionId);
+      return { ...account, connectionIds };
+    });
+    await this.vault.write(next);
+    this.accounts = next;
+  }
+
   private list() {
     const sources: ManagedUsageSource[] = this.accounts.map(
-      ({ id, label, template, vm2apiMode, endpoint }) => ({
+      ({ id, label, template, vm2apiMode, endpoint, connectionIds }) => ({
         id,
         label,
         template,
         vm2apiMode,
         endpoint,
+        connectionIds: connectionIds?.filter(this.hasConnection),
       }),
     );
     return { storage: this.vault.storage, sources };
@@ -160,7 +204,9 @@ export class ManagedUsageSources {
   async manage(action: ManageUsageSourcesAction) {
     if (action.kind === "list") return this.list();
     return this.serialize(async () => {
-      if (action.kind === "add") {
+      if (action.kind === "link") {
+        await this.link(action.connectionId, action.sourceId);
+      } else if (action.kind === "add") {
         const account = makeAccount(action, this.vault.storage);
         if (!this.enabled()) throw new UsageSourceError("disabled");
         if (
@@ -180,6 +226,16 @@ export class ManagedUsageSources {
         await this.vault.write(next);
         this.accounts = next;
         this.registry.unregister(`managed.${action.id}`);
+      }
+      if (action.kind !== "add") {
+        for (const listener of this.linkListeners) {
+          try {
+            listener();
+          } catch {
+            // A disconnected observer cannot undo a committed vault write.
+            this.linkListeners.delete(listener);
+          }
+        }
       }
       return this.list();
     });

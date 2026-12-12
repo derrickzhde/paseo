@@ -10060,7 +10060,17 @@ test.each([false, true])(
         apiKey: "synthetic-only",
       }),
     ).rejects.toThrow(managedUsageSources ? /protected relay/ : /host administrator/);
+    await expect(
+      client.listUsageReports({
+        agentId: "agent",
+        expectedConnectionId: "api1",
+        forceRefresh: true,
+      }),
+    ).rejects.toThrow(/Update .*managed connection/);
     if (managedUsageSources) {
+      await expect(
+        client.manageUsageSources({ kind: "link", connectionId: "api1", sourceId: null }),
+      ).rejects.toThrow(/Update .*link usage/);
       await expect(
         client.manageUsageSources({
           kind: "add",

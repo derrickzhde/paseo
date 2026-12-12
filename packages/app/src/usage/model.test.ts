@@ -494,6 +494,20 @@ describe("resolveAgentUsageView", () => {
     ).toEqual({ kind: "ready", reports: [report] });
   });
 
+  it("names an unlinked managed connection without borrowing an account from the host", () => {
+    const unlinked = { ...report, id: "connection.api2:unlinked" };
+    expect(
+      resolveAgentUsageView({
+        canReport: true,
+        connectionId: "api2",
+        query: { ...idle, data: [unlinked] },
+      }),
+    ).toMatchObject({
+      kind: "unlinked",
+      message: expect.stringContaining("api2"),
+    });
+  });
+
   it("shows nothing for an agent with no account to report", () => {
     expect(resolveAgentUsageView({ canReport: true, query: { ...idle, data: [] } })).toEqual({
       kind: "none",

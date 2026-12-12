@@ -6810,6 +6810,8 @@ export class DaemonClientCore {
       throw new Error(
         "Update the host and use a host administrator account to manage usage sources.",
       );
+    if (action.kind === "link" && features.usageConnectionLinks !== true)
+      throw new Error("Update the Paseo host to link usage sources to connections.");
     if (action.kind === "add") {
       if (action.template === "vm2api" && features.vm2apiUsage !== true)
         throw new Error("Update the Paseo host to add vm2api usage sources.");
@@ -7303,31 +7305,34 @@ export class DaemonClientCore {
   }
 
   async listUsageReports(
-    options?: {
+    options: {
       agentId?: string;
+      expectedConnectionId?: string;
       requestId?: string;
       forceRefresh?: boolean;
       reportIds?: string[];
-    },
+    } = {},
     onReport?: (report: UsageReportEntry) => void,
   ): Promise<UsageListReportsPayload> {
     const features = this.getLastServerInfoMessage()?.features;
     if (!supportsUsageReports(features)) {
       throw new Error("Update the host to see usage.");
     }
-    if (options?.agentId !== undefined && options.reportIds !== undefined)
+    if (options.agentId !== undefined && options.reportIds !== undefined)
       throw new Error("agentId and reportIds cannot be combined");
+    if (options.expectedConnectionId !== undefined && features?.usageConnectionLinks !== true)
+      throw new Error("Update the host to see usage for a managed connection.");
     // COMPAT(providerUsageList): added in v0.1.98, remove after 2027-03-26.
     if (features?.usageSources !== true) {
-      if (options?.agentId !== undefined)
+      if (options.agentId !== undefined)
         return { requestId: this.createRequestId(options.requestId), reports: [] };
       // Released hosts serve a five-minute cache and have no forceRefresh option.
-      const payload = await this.listProviderUsage({ requestId: options?.requestId });
+      const payload = await this.listProviderUsage({ requestId: options.requestId });
       return {
         requestId: payload.requestId,
         reports: payload.providers
           .filter(
-            (provider) => !options?.reportIds || options.reportIds.includes(provider.providerId),
+            (provider) => !options.reportIds || options.reportIds.includes(provider.providerId),
           )
           .map((provider) => {
             // COMPAT(providerUsageList): added in v0.1.98, remove after 2027-03-26.
@@ -7361,7 +7366,7 @@ export class DaemonClientCore {
           }),
       };
     }
-    const requestId = this.createRequestId(options?.requestId);
+    const requestId = this.createRequestId(options.requestId);
     const reports: UsageReportEntry[] = [];
     let active = true;
     const unsubscribe = this.subscribeRawMessages((message) => {
@@ -7386,9 +7391,10 @@ export class DaemonClientCore {
         message: {
           type: "usage.list_reports.request",
           requestId,
-          forceRefresh: options?.forceRefresh,
-          reportIds: options?.reportIds,
-          agentId: options?.agentId,
+          expectedConnectionId: options.expectedConnectionId,
+          forceRefresh: options.forceRefresh,
+          reportIds: options.reportIds,
+          agentId: options.agentId,
         },
         select: (message) =>
           message.type === "usage.list_reports.response" && message.payload.requestId === requestId

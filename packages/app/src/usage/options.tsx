@@ -32,12 +32,14 @@ import { UsageSourceIcon } from "./source-icon";
 import type { UsageReportEntry } from "./types";
 import { useHostFeature } from "@/runtime/host-features";
 import { ApiSourcesPage } from "./api-sources";
+import { ConnectionLinksPage } from "./connection-links";
 
 const ThemedSettings = withUnistyles(Settings);
 
 const HOST_PAGE = "host";
 const SOURCES_PAGE = "sources";
 const API_SOURCES_PAGE = "api-sources";
+const CONNECTION_LINKS_PAGE = "connection-links";
 
 /**
  * The shared usage preferences, opened from a cog as a popover or compact sheet. Host and Sources
@@ -76,6 +78,9 @@ export function UsageOptions({
   const { inSidebar, setInSidebar } = useUsageInSidebar();
   const hostChoice = hasHostChoice(hostSelection) ? hostSelection : null;
   const supportsManagedSources = useHostFeature(serverId, "managedUsageSources");
+  const supportsLinks = useHostFeature(serverId, "usageConnectionLinks");
+  const supportsUsageConnectionLinks = supportsLinks && supportsManagedSources;
+
   const arrangedReports = useMemo(() => display.arrange(reports), [display, reports]);
   const hasSources = arrangedReports.length > 0;
   const shownCount = useMemo(
@@ -106,9 +111,26 @@ export function UsageOptions({
         title: t("providerUsage.apiSources"),
         content: <ApiSourcesPage key={serverId} serverId={serverId} />,
       });
+    if (serverId && supportsUsageConnectionLinks)
+      definitions.push({
+        id: CONNECTION_LINKS_PAGE,
+        hoverIntent: false,
+        scrollable: true,
+        title: t("providerUsage.connectionLinks"),
+        content: <ConnectionLinksPage key={serverId} serverId={serverId} />,
+      });
     return definitions.length > 0 ? definitions : undefined;
-  }, [arrangedReports, display, hasSources, hostChoice, serverId, supportsManagedSources, t]);
-  const hasSubTriggers = Boolean(hostChoice || hasSources || (serverId && supportsManagedSources));
+  }, [
+    arrangedReports,
+    display,
+    hasSources,
+    hostChoice,
+    serverId,
+    supportsManagedSources,
+    supportsUsageConnectionLinks,
+    t,
+  ]);
+  const hasSubTriggers = Boolean(pages?.length);
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <ToolbarButton
@@ -150,6 +172,14 @@ export function UsageOptions({
         {serverId && supportsManagedSources ? (
           <DropdownMenuSubTrigger id={API_SOURCES_PAGE} testID="usage-options-api-sources">
             {t("providerUsage.apiSources")}
+          </DropdownMenuSubTrigger>
+        ) : null}
+        {serverId && supportsUsageConnectionLinks ? (
+          <DropdownMenuSubTrigger
+            id={CONNECTION_LINKS_PAGE}
+            testID="usage-options-connection-links"
+          >
+            {t("providerUsage.connectionLinks")}
           </DropdownMenuSubTrigger>
         ) : null}
         <View

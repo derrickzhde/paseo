@@ -220,6 +220,30 @@ function pinnedBalance(
   };
 }
 
+/** A host pin on another account never stands in for the active connection. */
+export function resolveConnectionSummary(
+  entry: UsageReportEntry | undefined,
+  preferences: UsagePreferences,
+  t: TFunction = i18n.t,
+): PinnedUsageSource[] {
+  if (!entry || preferences.pins?.length === 0) return [];
+  const scoped = { ...preferences, cardVisibility: {} };
+  const selected = resolvePinnedUsage([entry], scoped, t);
+  if (selected.length) return selected;
+  const defaults = resolvePinnedUsage([entry], { ...scoped, pins: null }, t);
+  if (defaults.length) return defaults;
+  const balance = resolveUsageSnapshot(entry)?.report.balances?.find(canPinBalance);
+  if (!balance) return [];
+  return resolvePinnedUsage(
+    [entry],
+    {
+      ...scoped,
+      pins: [{ sourceId: entry.sourceId, balanceId: balance.id }],
+    },
+    t,
+  );
+}
+
 /**
  * The sidebar Usage item's summary: one group per account in card order, each with its pinned
  * windows and then its pinned balances, in its report's order. Accounts turned off or with nothing

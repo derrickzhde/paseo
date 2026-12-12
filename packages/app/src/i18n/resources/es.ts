@@ -2674,6 +2674,16 @@ export const es: TranslationResources = {
       "Recomendado. Muestra los límites de gasto de la clave por 5 horas y por semana, y el importe restante en USD.",
     apiSourcesUpstreamHint:
       "Muestra el uso de 5 horas y semanal y los horarios de reinicio de la cuenta de origen seleccionada. La cuenta puede cambiar al actualizar.",
+    connectionLinks: "Fuentes por conexión",
+    linkChoose: "Elige una fuente de uso para {{connection}}",
+    linkEmpty: "Primero añade una conexión API gestionada.",
+    linkNoSources: "Primero añade una fuente API.",
+    linkNone: "Sin fuente de uso vinculada",
+    linkRemove: "Desvincular",
+    linkError:
+      "No se pudieron actualizar los vínculos. Vuelve a abrir esta página para reintentarlo.",
+    linkMissing: "No hay ninguna fuente de uso vinculada a {{connection}}.",
+    currentConnection: "Conexión actual · {{connection}}",
     apiSourcesTemplate: "Plantilla",
     apiSourcesLabel: "Etiqueta de la cuenta (opcional)",
     apiSourcesBaseUrl: "URL base",

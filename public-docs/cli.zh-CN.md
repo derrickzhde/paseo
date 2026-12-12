@@ -44,7 +44,11 @@ paseo usage inspect <report-id> --refresh
 
 ### 添加用量 API 账号 {#add-a-usage-api-account}
 
-主机管理员可在**用量 → 设置 → API 来源**中添加网关账号，无需编写插件。打开**检查用量**，选择模板并输入基础 URL 和 Bearer 密钥。核对完整目标地址后，再授权首次请求和手动刷新。每组地址和密钥在该主机上对应一张卡片。账号标签对其他设备可见。这些卡片仅在主机用量中显示。
+主机管理员可在**用量 → 设置 → API 来源**中添加网关账号，无需编写插件。打开**检查用量**，选择模板并输入基础 URL 和 Bearer 密钥。核对完整目标地址后，再授权首次请求和手动刷新。每组地址和密钥在该主机上对应一张卡片。账号标签对其他设备可见。
+
+在**用量 → 设置 → 连接关联**中，为每个托管 API 连接选择一个已保存的用量来源。多个连接可以共用同一来源。关联操作不会复制密钥或向网关发送请求。
+
+当前 Agent 使用托管连接时，上下文详情、同一主机的侧栏和用量面板只显示该连接关联的账号。切换生效后才会更新显示。未关联时会显示连接 ID 和提示。主机设置和 `paseo usage ls` 仍显示全部账号。
 
 | 模板                     | 基础 URL 示例                         | GET 路径                  | 接口返回的数据                                                                                                                  |
 | ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -62,12 +66,15 @@ CLI 会保留路径前缀。省略 `--authorize-url`，可在提供密钥前从�
 paseo usage source add --template sub2api --base-url https://gateway.example/v1 \
   --label Work --authorize-url https://gateway.example/v1/usage --key-stdin < /path/to/key
 paseo usage source ls
+paseo usage source link "$CONNECTION_ID" "$SOURCE_ID"
+paseo usage ls --agent "$AGENT_ID" --refresh
+paseo usage source unlink "$CONNECTION_ID"
 paseo usage ls
 paseo usage inspect "$REPORT_ID" --refresh
 paseo usage source remove "$SOURCE_ID" --yes
 ```
 
-保存前会校验响应，缺失的指标不会显示。其他响应格式可使用[用量插件](/docs/plugins/reference#usage-sources)。首次报告会保留在内存中，直到手动刷新或重启主机。重启后请刷新卡片。刷新时使用 `usage ls` 的报告 ID，移除账号时使用 `usage source ls` 的来源 ID。
+保存前会校验响应，缺失的指标不会显示。用 `paseo provider connection ls` 查看连接 ID。`paseo usage source ls` 会显示已保存的来源 ID 和关联的连接。其他响应格式可使用[用量插件](/docs/plugins/reference#usage-sources)。首次报告会保留在内存中，直到手动刷新或重启主机。重启后请刷新卡片。刷新时使用 `usage ls` 的报告 ID，移除账号时使用 `usage source ls` 的来源 ID。
 
 主机沿用托管连接的密钥存储机制，将用量密钥保存在单独的文件中。此处输入的密钥独立于 Agent 所用的密钥。如果主机仅支持权限受限的明文文件，必须在应用中明确同意，或在 CLI 中使用 `--allow-private-file`。
 

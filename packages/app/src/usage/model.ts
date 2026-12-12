@@ -297,6 +297,7 @@ export function resolveUsageView(
 /** What a meter popover shows of its agent's usage: nothing while the host cannot say. */
 export type AgentUsageView =
   | { kind: "none" }
+  | { kind: "unlinked"; message: string }
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; reports: UsageReportEntry[] };
@@ -304,6 +305,7 @@ export type AgentUsageView =
 export function resolveAgentUsageView(
   input: {
     canReport: boolean;
+    connectionId?: string;
     query: UsageQueryState;
   },
   t: TFunction = i18n.t,
@@ -317,6 +319,11 @@ export function resolveAgentUsageView(
     return { kind: "error", message: t("providerUsage.agentError", { reason }) };
   }
   if (query.data) {
+    if (input.connectionId && query.data[0]?.id === `connection.${input.connectionId}:unlinked`)
+      return {
+        kind: "unlinked",
+        message: t("providerUsage.linkMissing", { connection: input.connectionId }),
+      };
     return query.data.length === 0 ? { kind: "none" } : { kind: "ready", reports: query.data };
   }
   return { kind: "loading" };

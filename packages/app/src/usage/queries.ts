@@ -66,12 +66,37 @@ function agentUsageQueryKey(serverId: string, agentId: string, usageScopeKey: st
   return [...hostUsageQueryKey(serverId), "agent", agentId, usageScopeKey ?? null] as const;
 }
 
-function useAgentUsageScopeKey(serverId: string, agentId: string | undefined) {
-  return useSessionStore((state) =>
-    agentId === undefined
-      ? undefined
-      : state.sessions[serverId]?.agents.get(agentId)?.usageScopeKey,
+export interface ConnectionUsage {
+  agentId: string;
+  connectionId: string;
+}
+
+/** Only a committed provider on the focused pane can replace the host overview. */
+export function useFocusedConnectionUsage(serverId: string | null): ConnectionUsage | null {
+  return useSessionStore(
+    useShallow((state) => {
+      const session = serverId ? state.sessions[serverId] : undefined;
+      const agentId = session?.focusedAgentId;
+      const agent = agentId ? session?.agents.get(agentId) : undefined;
+      return agentId && agent?.usageConnectionId && agent.usageConnectionId === agent.provider
+        ? { agentId, connectionId: agent.usageConnectionId }
+        : null;
+    }),
   );
+}
+
+function useAgentUsageScope(serverId: string, agentId: string | undefined) {
+  return useSessionStore(
+    useShallow((state) => {
+      const agent =
+        agentId === undefined ? undefined : state.sessions[serverId]?.agents.get(agentId);
+      return { usageScopeKey: agent?.usageScopeKey, connectionId: agent?.usageConnectionId };
+    }),
+  );
+}
+
+function connectionUsageQueryKey(serverId: string, { agentId, connectionId }: ConnectionUsage) {
+  return [...hostUsageQueryKey(serverId), "connection", agentId, connectionId] as const;
 }
 
 function requireClient(serverId: string) {
@@ -90,14 +115,17 @@ async function streamReports(input: {
   queryKey: QueryKey;
   serverId: string;
   agentId?: string;
+  expectedConnectionId?: string;
   forceRefresh?: boolean;
   /** Once aborted, reports still on their way are dropped instead of written. */
   signal?: AbortSignal;
 }): Promise<UsageReportEntry[]> {
   const { queryClient, queryKey, serverId, agentId, forceRefresh = false, signal } = input;
   const { reports } = await requireClient(serverId).listUsageReports(
-    { agentId, forceRefresh },
+    { agentId, forceRefresh, expectedConnectionId: input.expectedConnectionId },
     (report) => {
+      // A managed connection has exactly one report. Replace it atomically on relink.
+      if (input.expectedConnectionId) return;
       if (signal?.aborted) return;
       const entry = forceRefresh ? acknowledgeDeferredRefresh(report) : report;
       // A streamed report is not a loaded list: `dataUpdatedAt` stays where the last finished list
@@ -168,13 +196,24 @@ function useLiveUsageReports(serverId: string | null, enabled: boolean): void {
   // COMPAT(usageReportUpdates): added in v0.18.2, remove gate after 2027-05-27.
   // Older hosts reject the event name, so subscribe only once the host advertises it.
   const supported = useHostFeature(serverId, "usageReportUpdates");
+  const supportsLinks = useHostFeature(serverId, "usageConnectionLinks");
   useEffect(() => {
     if (!serverId || !client || !connected || !supported || !enabled) return;
-    const feed = client.observeEvents(["status.usage_report_changed"]);
+    const feed = client.observeEvents(
+      supportsLinks
+        ? ["status.usage_report_changed", "status.usage_links_changed"]
+        : ["status.usage_report_changed"],
+    );
     feed.subscribe({
       snapshot: () => {},
       update: (message) => {
         if (message.type !== "status") return;
+        if (message.payload.status === "usage_links_changed") {
+          void queryClient.resetQueries({
+            queryKey: [...hostUsageQueryKey(serverId), "connection"],
+          });
+          return;
+        }
         const parsed = UsageReportChangedStatusPayloadSchema.safeParse(message.payload);
         if (!parsed.success) return;
         for (const query of queryClient
@@ -196,7 +235,7 @@ function useLiveUsageReports(serverId: string | null, enabled: boolean): void {
         .release()
         .catch((error) => console.warn("[Usage] Failed to release the usage report feed", error));
     };
-  }, [client, connected, enabled, queryClient, serverId, supported]);
+  }, [client, connected, enabled, queryClient, serverId, supported, supportsLinks]);
 }
 
 function pollDelay(query: {
@@ -271,6 +310,7 @@ const NO_REPORTS: UsageReportEntry[] = [];
 
 interface UsageHostReportsInput {
   serverId: string | null;
+  connection?: ConnectionUsage | null;
   shouldPoll?: boolean;
 }
 
@@ -278,16 +318,36 @@ interface UsageHostReportsInput {
  * A host's reports, with periodic refresh enabled only by the visible sidebar summary. `settled`
  * turns true once a report list has finished loading or failed, or there is none to load.
  */
-export function useUsageHostReports({ serverId, shouldPoll = false }: UsageHostReportsInput): {
+export function useUsageHostReports({
+  serverId,
+  connection,
+  shouldPoll = false,
+}: UsageHostReportsInput): {
   reports: UsageReportEntry[];
   settled: boolean;
 } {
   const setting = useUsageSetting(serverId);
   const queryClient = useQueryClient();
+  const queryKey = connection
+    ? connectionUsageQueryKey(serverId ?? "", connection)
+    : usageReportsQueryKey(serverId ?? "");
   const query = useFetchQuery({
     enabled: setting.enabled,
-    queryKey: usageReportsQueryKey(serverId ?? ""),
-    queryFn: serverId ? () => listReports(queryClient, serverId) : skipToken,
+    queryKey,
+    queryFn: serverId
+      ? ({ signal }) =>
+          connection
+            ? streamReports({
+                queryClient,
+                queryKey,
+                serverId,
+                agentId: connection.agentId,
+                expectedConnectionId: connection.connectionId,
+                signal,
+              })
+            : listReports(queryClient, serverId)
+      : skipToken,
+    gcTime: connection ? 0 : undefined,
     dataShape: "value",
     staleTimeMs: REPORTS_STALE_TIME_MS,
     // Respect `staleTimeMs` instead of `useFetchQuery`'s `"always"` default so hiding and
@@ -316,19 +376,29 @@ export function useUsageHostReports({ serverId, shouldPoll = false }: UsageHostR
 export function useAgentUsage(serverId: string, agentId: string): AgentUsageView {
   const queryClient = useQueryClient();
   const canReport = useHostReportsUsage(serverId);
-  const usageScopeKey = useAgentUsageScopeKey(serverId, agentId);
-  const queryKey = agentUsageQueryKey(serverId, agentId, usageScopeKey);
+  const { usageScopeKey, connectionId } = useAgentUsageScope(serverId, agentId);
+  const queryKey = connectionId
+    ? connectionUsageQueryKey(serverId, { agentId, connectionId })
+    : agentUsageQueryKey(serverId, agentId, usageScopeKey);
   const query = useFetchQuery({
     queryKey,
     // Consuming the signal cancels the request when the details close, so a report still on its
     // way cannot land under a scope the agent has since left.
-    queryFn: ({ signal }) => streamReports({ queryClient, queryKey, serverId, agentId, signal }),
+    queryFn: ({ signal }) =>
+      streamReports({
+        queryClient,
+        queryKey,
+        serverId,
+        agentId,
+        expectedConnectionId: connectionId,
+        signal,
+      }),
     enabled: canReport,
     // Another agent's reports never stand in while this one's load.
     dataShape: "value",
     // COMPAT(agentUsageScopeKey): added in v0.15.4, remove after 2027-05-09. Without the key,
     // an agent resumed under another login keeps its query, so its reports die with the details.
-    gcTime: usageScopeKey === undefined ? 0 : Infinity,
+    gcTime: connectionId || usageScopeKey === undefined ? 0 : Infinity,
     // The daemon's errors (an unknown agent) do not heal on retry, and reopening the details
     // fetches again; retrying would hold the loading sentence for seconds instead.
     retry: false,
@@ -336,7 +406,7 @@ export function useAgentUsage(serverId: string, agentId: string): AgentUsageView
   });
   useLiveUsageReports(serverId, canReport);
   const { t } = useTranslation();
-  return resolveAgentUsageView({ canReport, query: toQueryState(query) }, t);
+  return resolveAgentUsageView({ canReport, query: toQueryState(query), connectionId }, t);
 }
 
 /** Whether a host is connected and reports usage, read without fetching anything. */
@@ -388,15 +458,31 @@ export function useReportRefresh(
   agentId?: string,
 ): { refresh: () => void; refreshState: UsageRefresh } {
   const queryClient = useQueryClient();
-  const usageScopeKey = useAgentUsageScopeKey(serverId, agentId);
-  const queryKey =
-    agentId === undefined
-      ? usageReportsQueryKey(serverId)
-      : agentUsageQueryKey(serverId, agentId, usageScopeKey);
+  const { usageScopeKey, connectionId } = useAgentUsageScope(serverId, agentId);
+  const connection = agentId && connectionId ? { agentId, connectionId } : null;
+  let queryKey: QueryKey = usageReportsQueryKey(serverId);
+  if (connection) queryKey = connectionUsageQueryKey(serverId, connection);
+  else if (agentId !== undefined) queryKey = agentUsageQueryKey(serverId, agentId, usageScopeKey);
   const mutation = useMutation({
     mutationKey: [...queryKey, "refresh", entry.id],
-    mutationFn: (attempted: UsageReportEntry) => getReport(serverId, attempted.id, true, agentId),
+    mutationFn: async (attempted: UsageReportEntry) => {
+      if (!connection) return getReport(serverId, attempted.id, true, agentId);
+      const { reports } = await requireClient(serverId).listUsageReports({
+        agentId: connection.agentId,
+        expectedConnectionId: connection.connectionId,
+        forceRefresh: true,
+      });
+      return reports;
+    },
     onSuccess: (report, attempted) => {
+      if (Array.isArray(report)) {
+        queryClient.setQueryData(queryKey, report.map(acknowledgeDeferredRefresh));
+        void queryClient.invalidateQueries({
+          queryKey: usageReportsQueryKey(serverId),
+          exact: true,
+        });
+        return;
+      }
       const next = report ? acknowledgeDeferredRefresh(report) : null;
       queryClient.setQueryData<UsageReportEntry[]>(queryKey, (reports) =>
         reports ? replaceReport(reports, attempted.id, next) : reports,

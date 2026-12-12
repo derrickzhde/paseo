@@ -31,7 +31,7 @@ import { useAppSettings } from "@/hooks/use-settings";
 import { builtinSidebarNavIcon, builtinSidebarNavLabelKey } from "@/sidebar-nav";
 import { useUsageDisplay } from "./display";
 import { useSidebarUsageHost } from "./hosts";
-import { useUsageHostReports } from "./queries";
+import { useUsageHostReports, useFocusedConnectionUsage } from "./queries";
 import { UsageSourceIcon } from "./source-icon";
 import { UsageMeter } from "./meter";
 import {
@@ -39,6 +39,7 @@ import {
   METER_GAP,
   MIN_METER_WIDTH,
   resolvePinnedUsage,
+  resolveConnectionSummary,
   pinnedUsageMeasureKey,
   resolveUsageSidebarItem,
   type PinnedUsageLayout,
@@ -67,14 +68,19 @@ function useUsageSidebarItemState(): UsageSidebarItemState {
   const active = useRetainedPanelActive();
   const isAppVisible = useAppVisible();
   const host = useSidebarUsageHost();
+  const connection = useFocusedConnectionUsage(host.serverId);
   const { reports, settled } = useUsageHostReports({
+    connection,
     serverId: host.serverId,
     shouldPoll: active && isAppVisible,
   });
   const { preferences } = useUsageDisplay(reports);
   const sources = useMemo(
-    () => resolvePinnedUsage(reports, preferences, t),
-    [preferences, reports, t],
+    () =>
+      connection
+        ? resolveConnectionSummary(reports[0], preferences, t)
+        : resolvePinnedUsage(reports, preferences, t),
+    [connection, preferences, reports, t],
   );
   return useMemo(
     () => resolveUsageSidebarItem({ hostPending: host.pending, reportsSettled: settled, sources }),

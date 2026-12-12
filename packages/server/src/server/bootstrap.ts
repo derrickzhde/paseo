@@ -721,7 +721,21 @@ async function assemblePaseoDaemon({
     tunnelManager,
     usageAgents: {
       hasAgent: (id) => agentManager.getAgent(id) !== null,
-      usageSession: (id) => agentManager.usageSession(id),
+      // A managed agent uses only its explicit usage link. Its underlying harness must
+      // never contribute a local subscription login or observations to that account.
+      usageSession: (id) => {
+        const agent = agentManager.getAgent(id);
+        return agent && !providerSnapshotManager.isManagedConnection(agent.provider)
+          ? agentManager.usageSession(id)
+          : null;
+      },
+      managedConnectionId: async (id) => {
+        const agent = agentManager.getAgent(id) ?? (await agentStorage.get(id));
+        return agent && providerSnapshotManager.isManagedConnection(agent.provider)
+          ? agent.provider
+          : undefined;
+      },
+      hasSavedConnection: (id) => providerSnapshotManager.hasSavedConnection(id),
       providerEnvironments: () => providerSnapshotManager.listProviderEnvironments(),
       resolveLaunch: (provider) => providerSnapshotManager.resolveUsageLaunch(provider),
       isProviderActive: (provider, options) =>

@@ -2,13 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   manage: vi.fn(),
   vm2apiUsage: true,
+  usageConnectionLinks: true,
   close: vi.fn(async () => {}),
   read: vi.fn(() => "secret-test-key\n"),
 }));
 vi.mock("../../utils/client.js", () => ({
   connectToDaemon: vi.fn(async () => ({
     getLastServerInfoMessage: () => ({
-      features: { managedUsageSources: true, vm2apiUsage: mocks.vm2apiUsage },
+      features: {
+        managedUsageSources: true,
+        vm2apiUsage: mocks.vm2apiUsage,
+        usageConnectionLinks: mocks.usageConnectionLinks,
+      },
     }),
     manageUsageSources: mocks.manage,
     close: mocks.close,
@@ -32,13 +37,20 @@ describe("usage source CLI", () => {
   beforeEach(() => {
     mocks.manage.mockReset();
     mocks.vm2apiUsage = true;
+    mocks.usageConnectionLinks = true;
     mocks.close.mockReset();
     mocks.read.mockClear();
   });
   it("registers list, add and remove on Commander", () => {
     const usage = new Command("usage");
     addUsageSourceCommand(usage);
-    expect(usage.commands[0]!.commands.map((item) => item.name())).toEqual(["ls", "add", "remove"]);
+    expect(usage.commands[0]!.commands.map((item) => item.name())).toEqual([
+      "ls",
+      "add",
+      "remove",
+      "link",
+      "unlink",
+    ]);
   });
   it("adds and returns daemon rows without exposing the key", async () => {
     mocks.manage.mockResolvedValue({ sources: [source], storage: "keyring" });
@@ -115,5 +127,31 @@ describe("usage source CLI", () => {
     const result = await runUsageSource("remove", "src1", { daemonTarget, yes: true });
     expect(mocks.manage).toHaveBeenCalledWith({ kind: "remove", id: "src1" });
     expect(result.data).toEqual([]);
+  });
+  it.each([
+    ["link", "src1"],
+    ["unlink", null],
+  ] as const)(
+    "%ss a source for a connection and preserves row arrays",
+    async (action, sourceId) => {
+      mocks.manage.mockResolvedValue({
+        sources: [{ ...source, connectionIds: ["conn1"] }],
+        storage: "keyring",
+      });
+      const result = await runUsageSource(action, undefined, {
+        daemonTarget,
+        connectionId: "conn1",
+        sourceId: sourceId ?? undefined,
+      });
+      expect(mocks.manage).toHaveBeenCalledWith({ kind: "link", connectionId: "conn1", sourceId });
+      expect(result.data[0]?.connectionIds).toEqual(["conn1"]);
+    },
+  );
+  it("checks link capability before the RPC", async () => {
+    mocks.usageConnectionLinks = false;
+    await expect(
+      runUsageSource("unlink", undefined, { daemonTarget, connectionId: "conn1" }),
+    ).rejects.toThrow(/Update .*host/);
+    expect(mocks.manage).not.toHaveBeenCalled();
   });
 });

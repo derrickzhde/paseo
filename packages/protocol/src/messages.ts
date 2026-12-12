@@ -1098,6 +1098,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   runtimeInfo: AgentRuntimeInfoSchema.optional(),
   /** Opaque. Changes whenever the accounts this agent reports usage for can change. */
   usageScopeKey: z.string().optional(),
+  /** Active managed provider, independent of queued switches and the native session ID. */
+  usageConnectionId: z.string().optional(),
   lastUsage: AgentUsageSchema.optional(),
   sessionMetrics: z.array(AgentMetricSchema).optional(),
   lastError: z.string().optional(),
@@ -2252,6 +2254,7 @@ export const ProviderUsageListRequestMessageSchema = z.object({
 export const UsageListReportsRequestMessageSchema = z.object({
   type: z.literal("usage.list_reports.request"),
   agentId: z.string().optional(),
+  expectedConnectionId: z.string().optional(),
   requestId: z.string(),
   reportIds: z.array(z.string()).optional(),
   forceRefresh: z.boolean().optional(),
@@ -3654,6 +3657,7 @@ const ManagedUsageSourceSchema = z.object({
   label: z.string(),
   template: UsageSourceTemplateSchema,
   vm2apiMode: Vm2apiUsageModeSchema.optional(),
+  connectionIds: z.array(z.string()).optional(),
   endpoint: z.string(),
 });
 export type ManagedUsageSource = z.infer<typeof ManagedUsageSourceSchema>;
@@ -3670,6 +3674,7 @@ const ManageUsageSourcesActionSchema = z.discriminatedUnion("kind", [
     allowPrivateFile: z.boolean().optional(),
   }),
   z.object({ kind: z.literal("remove"), id: z.string() }),
+  z.object({ kind: z.literal("link"), connectionId: z.string(), sourceId: z.string().nullable() }),
 ]);
 export type ManageUsageSourcesAction = z.infer<typeof ManageUsageSourcesActionSchema>;
 
@@ -4053,6 +4058,7 @@ export const SessionEventSubscriptionSchema = z.enum([
   "status.plugin_settings_changed",
   // COMPAT(usageReportUpdates): subscribe only when server_info.features.usageReportUpdates.
   "status.usage_report_changed",
+  "status.usage_links_changed",
   "activity_log",
   "hub.execution.agent.update",
   "hub.execution.agent.stream",
@@ -4553,6 +4559,7 @@ export const ServerInfoStatusPayloadSchema = z
         usageSources: z.boolean().optional(),
         managedUsageSources: z.boolean().optional(),
         vm2apiUsage: z.boolean().optional(),
+        usageConnectionLinks: z.boolean().optional(),
         // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.
         agentSessionMetrics: z.boolean().optional(),
         // COMPAT(daemonToolsConfig): added in v0.18.2, remove gate after 2027-06-01.

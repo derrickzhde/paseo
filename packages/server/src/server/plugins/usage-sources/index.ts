@@ -59,6 +59,8 @@ interface TargetScope {
 
 export interface AgentUsageLookup {
   hasAgent(id: string): boolean;
+  managedConnectionId?(id: string): Promise<string | undefined>;
+  hasSavedConnection?(id: string): boolean;
   usageSession(id: string): AgentUsageSession | null;
   /** Enabled providers configured with usage-locator env vars for scoped host discovery. */
   providerEnvironments?(): ProviderUsageEnvironment[];
@@ -155,6 +157,7 @@ export interface ListUsageReportsOptions {
   forceRefresh?: boolean;
   reportIds?: string[];
   agentId?: string;
+  expectedConnectionId?: string;
   onReport?: (report: UsageReportEntry) => void;
 }
 
@@ -221,7 +224,7 @@ export class UsageSourceRegistry {
     this.targetDiscovery.clear();
   }
 
-  // Explicitly added accounts belong to the host, never to an inferred agent login.
+  // Linked agents reuse the same manual report by ID, outside plugin login discovery.
   // Seed the normal manual cache with the report fetched by the authorized Add action.
   registerManualAccount(
     sourceId: string,

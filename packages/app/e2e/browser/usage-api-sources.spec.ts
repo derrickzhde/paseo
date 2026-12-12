@@ -4,6 +4,9 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Page } from "@playwright/test";
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { expect, test as baseTest } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { openPhoneMoreSheet } from "../support/helpers/phone-sidebar";
@@ -36,6 +39,53 @@ const test = baseTest.extend({
     { scope: "worker" },
   ],
 });
+
+async function checkConnectionLinks(
+  page: Page,
+  account: string,
+  baseUrl: string,
+  width: number,
+  screenshotPath: string,
+) {
+  const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "usage-links" });
+  const id = "usage-test-" + width;
+  try {
+    const { connections } = await client.manageProviderConnections({
+      kind: "create",
+      provider: "codex",
+      id,
+      label: `Test ${width}`,
+      baseUrl,
+      auth: "bearer",
+      apiKey: "fixture-launch-only",
+      models: ["gpt-5.4"],
+    });
+    const state = await client.manageUsageSources({ kind: "list" });
+    const source = state.sources.find((item) => item.label === account)!;
+    await openUsageOptions(page);
+    await page.getByTestId("usage-options-connection-links").click();
+    const row = page.getByTestId(`usage-link-connection-${id}`);
+    await expect(row).toContainText("No usage source linked");
+    await row.click();
+    await expect(page.getByTestId(`usage-link-source-${source.id}`)).toBeVisible();
+    await page.screenshot({ path: screenshotPath });
+    await page.getByTestId(`usage-link-source-${source.id}`).click();
+    await expect(row).toContainText(account);
+    expect(
+      (await client.manageUsageSources({ kind: "list" })).sources.find(
+        (item) => item.id === source.id,
+      )?.connectionIds,
+    ).toEqual([id]);
+    await row.click();
+    await page.getByTestId("usage-link-unlink").click();
+    await expect(row).toContainText("No usage source linked");
+    await closeUsageOptions(page);
+    const connection = connections.find((item) => item.id === id)!;
+    await client.manageProviderConnections({ kind: "remove", id, revision: connection.revision });
+  } finally {
+    await client.close();
+  }
+}
 
 for (const { width, mode } of [
   { width: 1280, mode: "sub2api" },
@@ -193,6 +243,8 @@ for (const { width, mode } of [
       expect(calls).toEqual(["/first/v1/usage", route]);
       await card.getByTestId("usage-refresh").click();
       await expect(card).toContainText("60%");
+      if (mode === "quota")
+        await checkConnectionLinks(page, account, base, width, testInfo.outputPath("links.png"));
       await manage();
       await expect(key).toHaveValue("");
       page.once("dialog", (dialog) => void dialog.accept());

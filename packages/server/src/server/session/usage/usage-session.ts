@@ -52,6 +52,7 @@ export class UsageSession {
         forceRefresh: msg.forceRefresh,
         reportIds: msg.reportIds,
         agentId: msg.agentId,
+        expectedConnectionId: msg.expectedConnectionId,
         onReport: (report) =>
           this.options.emit({
             type: "usage.list_reports.update",

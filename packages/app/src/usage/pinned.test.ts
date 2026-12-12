@@ -4,6 +4,7 @@ import {
   canPinBalance,
   choosePinnedUsageLayout,
   resolvePinnedUsage,
+  resolveConnectionSummary,
   resolveUsageSidebarItem,
   type PinnedUsageSource,
   type PinnedUsageValue,
@@ -135,6 +136,31 @@ describe("resolveUsageSidebarItem", () => {
     expect(
       resolveUsageSidebarItem({ hostPending: false, reportsSettled: true, sources: [] }),
     ).toEqual({ kind: "entry" });
+  });
+});
+
+describe("active managed connection summary", () => {
+  it("uses the current report even if another account is pinned or the host card is hidden", () => {
+    const saved = {
+      ...DEFAULT_USAGE_PREFERENCES,
+      pins: [{ sourceId: "old", windowId: "weekly" }],
+      cardVisibility: { [claude.id]: false },
+    };
+    expect(resolveConnectionSummary(claude, saved)).toMatchObject([{ key: claude.id }]);
+    expect(resolveConnectionSummary(undefined, saved)).toEqual([]);
+    expect(resolveConnectionSummary(claude, { ...saved, pins: [] })).toEqual([]);
+    expect(resolvePinnedUsage([claude], saved)).toEqual([]);
+  });
+  it("uses a reported balance when there are no timed limits", () => {
+    const credit = report({
+      sourceId: "account",
+      sourceLabel: "Gateway",
+      windows: [],
+      balances: [{ id: "wallet", label: "Credits", unit: "usd", remaining: 8 }],
+    });
+    expect(resolveConnectionSummary(credit, DEFAULT_USAGE_PREFERENCES)).toMatchObject([
+      { key: credit.id, values: [{ valueText: "$8" }] },
+    ]);
   });
 });
 

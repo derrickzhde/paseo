@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { AdaptiveModalSheet, SheetHeaderSubtitle } from "@/components/adaptive-modal-sheet";
 import { builtinSidebarNavLabelKey } from "@/sidebar-nav";
+import { AgentUsage } from "./agent-usage";
+import { UsageOptions } from "./options";
+import { useFocusedConnectionUsage, useHostReportsUsage } from "./queries";
 import { useHostUsageWithControls } from "./controls";
 import { getHostPickerLabel } from "@/components/hosts/host-picker";
-import { hasHostChoice, useUsageHostSelection } from "./hosts";
-import type { UsageHost } from "./model";
+import { hasHostChoice, useUsageHostSelection, type UsageHostSelection } from "./hosts";
 import { UsageBody, UsageMessage } from "./usage-section";
 
 interface UsageModalProps {
@@ -17,38 +19,55 @@ interface UsageModalProps {
 
 /**
  * Usage over the current screen: a dialog on wide layouts, a bottom sheet on compact ones. It
- * shows the usage host's reports with pins, and Refresh all and Settings in its title row. With more
- * than one host, the host shown is the title's subtitle, and Settings is where it is picked.
+ * follows a focused managed agent on this host. The full host view keeps its own pins and refresh action.
  */
 export function UsageModal(props: UsageModalProps) {
   const { t } = useTranslation();
   const { serverId, connectedHosts, select } = useUsageHostSelection();
-  if (!serverId) {
+  const active = useFocusedConnectionUsage(serverId);
+  const canReport = useHostReportsUsage(serverId ?? "");
+  const hostSelection = useMemo(
+    () => (serverId ? { serverId, hosts: connectedHosts, onSelect: select } : undefined),
+    [connectedHosts, serverId, select],
+  );
+  const options = useMemo(
+    () =>
+      serverId && active ? (
+        <UsageOptions key={serverId} serverId={serverId} hostSelection={hostSelection} />
+      ) : null,
+    [active, hostSelection, serverId],
+  );
+  if (!hostSelection || !serverId) {
     return (
       <UsageModalFrame {...props}>
         <UsageMessage text={t("providerUsage.noHosts")} />
       </UsageModalFrame>
     );
   }
-  return (
-    <HostUsageModal {...props} serverId={serverId} hosts={connectedHosts} onSelectHost={select} />
-  );
+  if (active && canReport) {
+    const connection = t("providerUsage.currentConnection", { connection: active.connectionId });
+    const subtitle = hasHostChoice(hostSelection)
+      ? `${getHostPickerLabel(connectedHosts, serverId)} · ${connection}`
+      : connection;
+    return (
+      <UsageModalFrame {...props} actions={options} subtitle={subtitle}>
+        <View
+          key={`${serverId}:${active.agentId}:${active.connectionId}`}
+          testID={`usage-host-${serverId}`}
+        >
+          <AgentUsage serverId={serverId} agentId={active.agentId} refreshable standalone />
+        </View>
+      </UsageModalFrame>
+    );
+  }
+  return <HostUsageModal {...props} hostSelection={hostSelection} />;
 }
 
 function HostUsageModal({
-  serverId,
-  hosts,
-  onSelectHost,
+  hostSelection,
   ...props
-}: UsageModalProps & {
-  serverId: string;
-  hosts: UsageHost[];
-  onSelectHost: (serverId: string) => void;
-}) {
-  const hostSelection = useMemo(
-    () => ({ hosts, serverId, onSelect: onSelectHost }),
-    [hosts, onSelectHost, serverId],
-  );
+}: UsageModalProps & { hostSelection: UsageHostSelection }) {
+  const { serverId } = hostSelection;
   const { view, display, refresh, controls, openOptions } = useHostUsageWithControls(hostSelection);
   const hostLabel = hasHostChoice(hostSelection)
     ? getHostPickerLabel(hostSelection.hosts, hostSelection.serverId)

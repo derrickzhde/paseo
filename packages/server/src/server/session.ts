@@ -660,10 +660,9 @@ export interface SessionOptions {
       input: unknown,
     ): import("./plugins/runtime-subscription.js").PluginRuntimeSubscription;
     managedUsageSources?: import("./plugins/usage-sources/managed.js").ManagedUsageSources;
-    listUsageReports(options?: {
-      forceRefresh?: boolean;
-      reportIds?: string[];
-    }): Promise<UsageReportEntry[]>;
+    listUsageReports(
+      options?: import("./plugins/usage-sources/index.js").ListUsageReportsOptions,
+    ): Promise<UsageReportEntry[]>;
     listLegacyUsage(): Promise<{ fetchedAt: string; providers: ProviderUsage[] }>;
   };
   orchestrationSkills?: import("./orchestration-skills/index.js").OrchestrationSkills;
@@ -956,6 +955,7 @@ export class Session {
   private unsubscribeProjectMutations: (() => void) | null = null;
   private unsubscribePluginChanges: (() => void) | null = null;
   private unsubscribeUsageReports: (() => void) | null = null;
+  private unsubscribeUsageLinks: (() => void) | null = null;
   private unsubscribeWorkspaceMutations: (() => void) | null = null;
   private unsubscribeBeforeWorkspacePublish: (() => void) | null = null;
   private registryMutationQueue: Promise<void> = Promise.resolve();
@@ -1373,6 +1373,7 @@ export class Session {
           this.unsubscribeWorkspaceMutations,
           this.unsubscribePluginChanges,
           this.unsubscribeUsageReports,
+          this.unsubscribeUsageLinks,
           this.unsubscribeTerminalWorkspaceContributionEvents,
           this.providerCatalogSession.isObserving,
           this.hubExecutionController?.isObserving,
@@ -2178,6 +2179,19 @@ export class Session {
       this.unsubscribePluginChanges?.();
       this.unsubscribePluginChanges = null;
     }
+    this.refreshUsageProducers();
+  }
+
+  private refreshUsageProducers(): void {
+    if (this.wantsEvent("status.usage_links_changed"))
+      this.unsubscribeUsageLinks ??=
+        this.pluginRuntime?.managedUsageSources?.subscribeLinks(() => {
+          this.emit({ type: "status", payload: { status: "usage_links_changed" } });
+        }) ?? null;
+    else {
+      this.unsubscribeUsageLinks?.();
+      this.unsubscribeUsageLinks = null;
+    }
     if (this.wantsEvent("status.usage_report_changed"))
       this.unsubscribeUsageReports ??=
         this.pluginRuntime?.subscribeUsageReports?.((report) => {
@@ -2617,6 +2631,8 @@ export class Session {
 
   private async enrichAgentPayload(payload: AgentSnapshotPayload): Promise<AgentSnapshotPayload> {
     const storedRecord = await this.agentStorage.get(payload.id);
+    if (this.providerSnapshotManager.isManagedConnection(payload.provider))
+      payload.usageConnectionId = payload.provider;
     payload.title = storedRecord?.title ?? null;
     payload.archivedAt = storedRecord?.archivedAt ?? null;
     if (!payload.internal && !storedRecord?.internal && !payload.archivedAt) {
@@ -2647,13 +2663,16 @@ export class Session {
     record: StoredAgentRecord,
     registeredProviderIds = new Set(this.providerSnapshotManager.listRegisteredProviderIds()),
   ): AgentSnapshotPayload {
-    return buildStoredAgentPayload(
+    const payload = buildStoredAgentPayload(
       record,
       registeredProviderIds,
       (provider, own) => this.agentManager.effectiveOptionsFor(provider, own),
       this.agentManager.getAgentBackgroundWorkSummary(record.id),
       this.agentManager.getAgentWaitingOn(record.id),
     );
+    if (this.providerSnapshotManager.isManagedConnection(record.provider))
+      payload.usageConnectionId = record.provider;
+    return payload;
   }
 
   private isProviderVisibleToClient(provider: string): boolean {
@@ -10974,6 +10993,8 @@ export class Session {
     this.unsubscribePluginChanges = null;
     this.unsubscribeUsageReports?.();
     this.unsubscribeUsageReports = null;
+    this.unsubscribeUsageLinks?.();
+    this.unsubscribeUsageLinks = null;
     this.unsubscribeWorkspaceMutations?.();
     this.unsubscribeWorkspaceMutations = null;
     this.unsubscribeBeforeWorkspacePublish?.();
@@ -11059,6 +11080,8 @@ function statusEventCategory(
       return "status.plugin_settings_changed";
     case "usage_report_changed":
       return "status.usage_report_changed";
+    case "usage_links_changed":
+      return "status.usage_links_changed";
     default:
       return null;
   }
@@ -11109,6 +11132,7 @@ function legacyWantsEvent(
     case "plugin.notification":
     // Older apps poll usage instead; this event only reaches sources that ask for it.
     case "status.usage_report_changed":
+    case "status.usage_links_changed":
       return false;
     default:
       return true;

@@ -2545,6 +2545,9 @@ export class VoiceAssistantWebSocketServer {
         usageSources: true,
         managedUsageSources,
         vm2apiUsage: managedUsageSources,
+        usageConnectionLinks:
+          !!this.pluginRuntime?.managedUsageSources &&
+          this.providerSnapshotManager.supportsProviderConnections,
         // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.
         agentSessionMetrics: true,
         // COMPAT(daemonToolsConfig): added in v0.18.2, remove gate after 2027-06-01.
