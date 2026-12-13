@@ -3901,6 +3901,14 @@ export const en = {
       error: "Couldn't update API connections. Check the host and try again.",
       testFailed: "Couldn't list models with this connection. Check the URL and key.",
       errors: {
+        inUse: "An agent, schedule or host setting already uses this connection ID.",
+        transport: "Send API keys over a local connection, SSH, TLS or a protected relay.",
+        changed:
+          "This connection changed or was removed. Close and reopen API connections to load the latest list.",
+        reserved: "Choose a different connection ID. This one is reserved, in use or retired.",
+        storage:
+          "The host could not access key storage. Check its keyring or PASEO_PROVIDER_KEY_FILE.",
+        invalid: "Check the label, models and key. Enter the key only in the API key field.",
         label: "Enter a label.",
         id: "Use lowercase letters, numbers and hyphens, starting with a letter. The ID must be new.",
         url: "Use an HTTPS URL, or HTTP on localhost.",

@@ -15,7 +15,12 @@ const test = base.extend({
       const keyFile = path.join(root, "master");
       try {
         await writeFile(keyFile, randomBytes(32), { mode: 0o600 });
-        await provide({ PASEO_PROVIDER_KEY_FILE: keyFile });
+        await provide({
+          HOME: root,
+          CLAUDE_CONFIG_DIR: path.join(root, "claude"),
+          CODEX_HOME: path.join(root, "codex"),
+          PASEO_PROVIDER_KEY_FILE: keyFile,
+        });
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -41,7 +46,8 @@ for (const width of [1280, 390]) {
     await page.getByTestId("provider-connections-add").click();
     const form = page.getByTestId("provider-connections-form");
     const id = `work-${width}`;
-    await form.getByLabel("Connection ID", { exact: true }).fill(id);
+    const connectionId = form.getByLabel("Connection ID", { exact: true });
+    await connectionId.fill("claude");
     await form.getByLabel("Base URL", { exact: true }).fill("http://127.0.0.1:9");
     await form.getByLabel("Label", { exact: true }).fill(`Work ${width}`);
     await form.getByLabel("Models", { exact: true }).fill("test-model");
@@ -49,6 +55,12 @@ for (const width of [1280, 390]) {
     await expect(key).toHaveAttribute("type", "password");
     await page.screenshot({ path: testInfo.outputPath("add.png") });
     await key.fill("fixture-only-token");
+    // A built-in provider reserves this ID even when no managed connections exist.
+    await page.getByTestId("provider-connection-save").click();
+    await expect(page.getByTestId("provider-connections-error")).toContainText(
+      "Choose a different connection ID",
+    );
+    await connectionId.fill(id);
     await page.getByTestId("provider-connection-save").click();
     const row = page.getByTestId(`provider-connection-${id}`);
     await expect(row).toBeVisible();
@@ -56,10 +68,22 @@ for (const width of [1280, 390]) {
     await page.screenshot({ path: testInfo.outputPath("list.png") });
     await row.click();
     await expect(key).toHaveValue("");
+    const label = form.getByLabel("Label", { exact: true });
+    await label.fill(`Updated ${width}`);
+    await page.getByTestId("provider-connection-save").click();
+    await expect(row).toContainText(`Updated ${width}`);
+    await row.click();
+    await expect(key).toHaveValue("");
+    await key.fill("fixture-replacement-token");
+    await page.getByTestId("provider-connection-save").click();
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(key).toHaveValue("");
+    await expect(label).toHaveValue(`Updated ${width}`);
     await page.getByTestId("provider-connection-test").click();
     await expect(page.getByTestId("provider-connections-error")).toBeVisible();
     page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain(`Work ${width}`);
+      expect(dialog.message()).toContain(`Updated ${width}`);
       void dialog.accept();
     });
     await page.getByTestId("provider-connection-remove").click();

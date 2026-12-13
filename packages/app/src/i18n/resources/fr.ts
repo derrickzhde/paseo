@@ -3828,6 +3828,18 @@ export const fr: TranslationResources = {
       testFailed:
         "Impossible de lister les modèles avec cette connexion. Vérifiez l'URL et la clé.",
       errors: {
+        inUse:
+          "Un agent, une tâche planifiée ou un paramètre de l’hôte utilise déjà cet identifiant de connexion.",
+        transport:
+          "Utilisez une connexion locale, SSH, TLS ou un relais protégé pour envoyer une clé API.",
+        changed:
+          "Cette connexion a été modifiée ou supprimée. Fermez puis rouvrez les connexions API pour actualiser la liste.",
+        reserved:
+          "Choisissez un autre identifiant de connexion. Celui-ci est réservé, utilisé ou retiré.",
+        storage:
+          "L’hôte ne peut pas accéder au stockage des clés. Vérifiez son trousseau ou PASEO_PROVIDER_KEY_FILE.",
+        invalid:
+          "Vérifiez le libellé, les modèles et la clé. Saisissez la clé uniquement dans le champ de clé API.",
         label: "Saisissez un libellé.",
         id: "Utilisez des lettres minuscules, des chiffres et des tirets, en commençant par une lettre. L'ID doit être nouveau.",
         url: "Utilisez une URL HTTPS, ou HTTP sur localhost.",

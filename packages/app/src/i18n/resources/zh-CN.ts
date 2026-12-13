@@ -3682,6 +3682,12 @@ export const zhCN: TranslationResources = {
       error: "无法更新 API 连接，请检查主机后重试。",
       testFailed: "无法使用此连接列出模型，请检查 URL 和密钥。",
       errors: {
+        inUse: "此连接 ID 已被智能体、计划任务或主机设置使用。",
+        transport: "请通过本地连接、SSH、TLS 或受保护的中继发送 API 密钥。",
+        changed: "此连接已被修改或删除。请关闭并重新打开“API 连接”以刷新列表。",
+        reserved: "此连接 ID 已被保留、占用或停用，请使用其他 ID。",
+        storage: "主机无法访问密钥存储，请检查主机的密钥环或 PASEO_PROVIDER_KEY_FILE 配置。",
+        invalid: "请检查名称、模型和密钥。仅在 API 密钥字段中填写密钥。",
         label: "请输入名称。",
         id: "使用小写字母、数字和连字符，以字母开头，且 ID 未被占用。",
         url: "请使用 HTTPS 地址，或 localhost 的 HTTP 地址。",

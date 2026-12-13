@@ -168,8 +168,9 @@ export function createDesktopDaemonTransportFactory(
     })();
 
     const transport: DaemonTransport = {
-      // Remote SSH forwards bytes across the network; sockets and pipes stay on this machine.
+      // The client sees a paseo+desktop URL. SSH protects key submission but is still remote.
       local: target.transportType !== "ssh",
+      confidential: target.transportType === "ssh",
       send: (data) => {
         if (!didEmitOpen) {
           return;

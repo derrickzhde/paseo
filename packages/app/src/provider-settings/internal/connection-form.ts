@@ -19,6 +19,30 @@ export interface ConnectionDraft {
 
 export const CONNECTION_ID_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
 
+// Only translate known failures. Client or host messages may contain sensitive data.
+export function connectionErrorKey(cause: unknown) {
+  if (!(cause instanceof Error)) return undefined;
+  switch (cause.message) {
+    case "Use a local, TLS or protected relay connection to send an API key.":
+      return "settings.providerConnections.errors.transport";
+    case "Connection changed. Reload and try again.":
+    case "API connection not found.":
+      return "settings.providerConnections.errors.changed";
+    case "Reserved connection ID.":
+    case "Provider ID is already in use or retired.":
+      return "settings.providerConnections.errors.reserved";
+    case "That provider ID is in use by an agent, schedule or host setting.":
+      return "settings.providerConnections.errors.inUse";
+    case "Could not access API connection storage. Check the host keyring or master key.":
+      return "settings.providerConnections.errors.storage";
+    case "Check the connection ID, label, models and API key.":
+    case "Keep the API key out of connection details.":
+      return "settings.providerConnections.errors.invalid";
+    default:
+      return undefined;
+  }
+}
+
 export function parseConnectionModels(value: string): string[] {
   return [
     ...new Set(

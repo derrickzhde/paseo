@@ -3798,6 +3798,17 @@ export const ptBR: TranslationResources = {
       error: "Não foi possível atualizar as conexões de API. Verifique o host e tente novamente.",
       testFailed: "Não foi possível listar os modelos com esta conexão. Verifique a URL e a chave.",
       errors: {
+        inUse: "Um agente, agendamento ou ajuste do host já usa este ID de conexão.",
+        transport:
+          "Use uma conexão local, SSH, TLS ou um relay protegido para enviar chaves de API.",
+        changed:
+          "Esta conexão foi alterada ou removida. Feche e reabra as conexões de API para atualizar a lista.",
+        reserved:
+          "Escolha outro ID de conexão. Este está reservado, em uso ou desativado permanentemente.",
+        storage:
+          "O host não conseguiu acessar o armazenamento de chaves. Verifique o chaveiro do host ou PASEO_PROVIDER_KEY_FILE.",
+        invalid:
+          "Confira o nome, os modelos e a chave. Insira a chave apenas no campo de chave de API.",
         label: "Informe um rótulo.",
         id: "Use letras minúsculas, números e hífens, começando com uma letra. O ID deve ser novo.",
         url: "Use uma URL HTTPS, ou HTTP em localhost.",

@@ -3819,6 +3819,16 @@ export const es: TranslationResources = {
         "No se pudieron actualizar las conexiones de API. Revisa el host e inténtalo de nuevo.",
       testFailed: "No se pudieron listar los modelos con esta conexión. Revisa la URL y la clave.",
       errors: {
+        inUse: "Un agente, una tarea programada o un ajuste del host ya usa este ID de conexión.",
+        transport:
+          "Usa una conexión local, SSH, TLS o un relé protegido para enviar claves de API.",
+        changed:
+          "Esta conexión se modificó o eliminó. Cierra y vuelve a abrir las conexiones de API para actualizar la lista.",
+        reserved: "Elige otro ID de conexión. Este está reservado, en uso o retirado.",
+        storage:
+          "El host no puede acceder al almacén de claves. Comprueba su llavero o PASEO_PROVIDER_KEY_FILE.",
+        invalid:
+          "Comprueba la etiqueta, los modelos y la clave. Introduce la clave solo en el campo de clave de API.",
         label: "Introduce una etiqueta.",
         id: "Usa letras minúsculas, números y guiones, empezando por una letra. El ID debe ser nuevo.",
         url: "Usa una URL HTTPS, o HTTP en localhost.",

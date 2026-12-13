@@ -20,6 +20,7 @@ import type { ProviderConnection, ProviderConnectionAction } from "@getpaseo/pro
 import {
   buildCreateAction,
   buildUpdateAction,
+  connectionErrorKey,
   defaultAuthFor,
   validateConnectionForm,
   type ConnectionAuth,
@@ -122,8 +123,8 @@ export function ProviderConnectionsSheet({
         setConnections(result.connections);
         setStorage(result.storage);
         return result;
-      } catch {
-        if (isCurrent()) setError(t(failure));
+      } catch (cause) {
+        if (isCurrent()) setError(t(connectionErrorKey(cause) ?? failure));
         return null;
       } finally {
         if (isCurrent()) setBusy(false);

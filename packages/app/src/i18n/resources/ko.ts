@@ -3823,6 +3823,14 @@ export const ko: TranslationResources = {
       error: "API 연결을 업데이트하지 못했습니다. 호스트를 확인하고 다시 시도하세요.",
       testFailed: "이 연결로 모델 목록을 가져오지 못했습니다. URL과 키를 확인하세요.",
       errors: {
+        inUse: "에이전트, 예약 작업 또는 호스트 설정에서 이 연결 ID를 사용 중입니다.",
+        transport: "API 키를 전송하려면 로컬 연결, SSH, TLS 또는 보호된 릴레이를 사용하세요.",
+        changed:
+          "이 연결이 변경되었거나 삭제되었습니다. API 연결을 닫았다가 다시 열어 목록을 새로 고치세요.",
+        reserved: "예약되었거나 사용 중이거나 폐기된 연결 ID입니다. 다른 ID를 선택하세요.",
+        storage:
+          "호스트가 키 저장소에 접근할 수 없습니다. 호스트의 키링이나 PASEO_PROVIDER_KEY_FILE 설정을 확인하세요.",
+        invalid: "이름, 모델 및 키를 확인하세요. 키는 API 키 입력란에만 입력하세요.",
         label: "라벨을 입력하세요.",
         id: "소문자, 숫자, 하이픈을 사용하고 문자로 시작하세요. 사용되지 않은 ID여야 합니다.",
         url: "HTTPS URL 또는 localhost의 HTTP를 사용하세요.",
