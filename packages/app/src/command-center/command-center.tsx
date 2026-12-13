@@ -20,7 +20,9 @@ import {
 } from "react-native";
 import {
   memo,
+  type ReactNode,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -28,8 +30,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import ArchiveRestore from "lucide-react-native/icons/archive-restore";
 import X from "lucide-react-native/icons/x";
 import Check from "lucide-react-native/icons/check";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -38,21 +42,27 @@ import { resolveAgentLabel } from "@/agent-presentation";
 import {
   ARCHIVED_WORKSPACES_LIST_LIMIT,
   openArchivedWorkspace,
+  toArchiveErrorMessage,
+  unarchiveWorkspace,
   useArchivedWorkspaces,
   useArchivedWorkspaceSearch,
+  useWorkspaceUnarchiving,
   type ArchivedWorkspace,
 } from "@/archived-workspaces";
-import { useArchivedAgentsCommandCenterList } from "@/archived-agents";
+import { archivedAgentsQueryKey, useArchivedAgentsCommandCenterList } from "@/archived-agents";
 import { ArchivedBadge } from "@/components/archived-mark";
 import { StatusIcon } from "@/components/status-icon";
 import { useWorkspaceStatus } from "@/workspace-status";
+import { useOptionalToast } from "@/contexts/toast-api-context";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import { SPACING, type Theme } from "@/styles/theme";
 import { HighlightedText, type HighlightedTextProps } from "@/components/ui/highlighted-text";
 import { MaterialFileIcon } from "@/components/material-file-icon";
 import { useProviderIcon } from "@/components/provider-icons";
-import { ProjectIconView } from "@/components/project-icon-view";
+import { ProjectIconView, projectIconRadius } from "@/components/project-icon-view";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PressRow } from "@/components/ui/press-row";
+import { SkeletonPulse, useSkeletonPulse } from "@/components/ui/skeleton";
 import { CONTROL_HEIGHTS } from "@/components/ui/control-geometry";
 import {
   EditingTextInput as TextInput,
@@ -72,6 +82,7 @@ import { usesCompactBottomSheet } from "@/constants/presentation";
 import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { useProjects } from "@/hooks/use-projects";
 import { useTimeAgo } from "@/hooks/use-time-ago";
+import { useUnarchiveAgent } from "@/hooks/use-unarchive-agent";
 import { createProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { OverlayLayerProvider, useGlobalOverlayLayer } from "@/lib/overlay-root";
@@ -101,9 +112,11 @@ import {
 import { COMMAND_CENTER_SCOPE, useCommandCenterContributions } from "./provider";
 import { createWorkspaceRanker } from "./workspace-search";
 import {
+  findArchivedAgentsEndOffset,
   joinSubtitleParts,
   moveForArrowKey,
   projectCommandCenterRows,
+  type CommandCenterArchivedAgentResult,
   type CommandCenterFileResult,
   type CommandCenterListDirection,
   type CommandCenterListRow,
@@ -112,8 +125,9 @@ import {
   type CommandCenterWorkspaceResult,
 } from "./results";
 import { buildCommandCenterSections } from "./sections";
+import { aggregateSearchSourcesStatus, type CommandCenterSearchSource } from "./search-sources";
 import type { CommandCenterSublist } from "./contributions";
-import { COMMAND_CENTER_ARCHIVED_SUBLIST_ID, resolveCommandCenterSublist } from "./sublist";
+import { resolveCommandCenterSublist } from "./sublist";
 import {
   availableCommandCenterTabs,
   resolveCommandCenterTab,
@@ -186,18 +200,75 @@ function titledAgents(
 
 interface WorkspaceRows {
   active: CommandCenterWorkspaceResult[];
+  warmArchived: CommandCenterWorkspaceResult[];
   archived: CommandCenterWorkspaceResult[];
   /** The workspace list has not loaded yet, so rows are still arriving. */
   loading: boolean;
 }
 
+function mapArchivedWorkspaceRows(input: {
+  archivedWorkspaces: readonly ArchivedWorkspace[];
+  activeIds: ReadonlySet<string>;
+  hosts: readonly { serverId: string; label: string }[];
+  projects: ReturnType<typeof useProjects>["projects"];
+  iconDataByProjectViewKey: ReadonlyMap<string, string | null>;
+  showHost: boolean;
+}): CommandCenterWorkspaceResult[] {
+  const hostLabels = new Map(input.hosts.map((host) => [host.serverId, host.label]));
+  return input.archivedWorkspaces.flatMap<CommandCenterWorkspaceResult>((workspace) => {
+    const id = `workspace:${workspace.key}`;
+    // A host's archive can trail its workspace list; the active row wins.
+    if (input.activeIds.has(id)) return [];
+    const project = workspace.projectKey
+      ? getProjectSummaryForHostProject(input.projects, workspace.serverId, workspace.projectKey)
+      : undefined;
+    const projectName = project?.projectName ?? workspace.projectName ?? workspace.name;
+    const openAgent = (agentId?: string) => {
+      clearCommandCenterFocusRestoreElement();
+      openArchivedWorkspace(workspace, agentId);
+    };
+    return [
+      {
+        kind: "workspace",
+        id,
+        title: workspace.name,
+        subtitle: joinSubtitleParts([
+          input.showHost ? (hostLabels.get(workspace.serverId) ?? workspace.serverId) : null,
+          projectName,
+          workspace.branch,
+        ]),
+        serverId: workspace.serverId,
+        workspaceId: workspace.workspaceId,
+        project: {
+          viewKey: project?.viewKey ?? `archived:${workspace.key}`,
+          name: projectName,
+          iconDataUri: project
+            ? (input.iconDataByProjectViewKey.get(project.viewKey) ?? null)
+            : null,
+        },
+        changeRequestNumber: null,
+        activityAt: workspace.archivedAt,
+        agents: titledAgents(workspace.agents),
+        matchedAgent: null,
+        archived: true,
+        background: false,
+        run: () => openAgent(),
+        openAgent,
+        unarchive: () => unarchiveWorkspace(workspace),
+      },
+    ];
+  });
+}
+
 /**
  * Build every workspace row. Deliberately not keyed on `query`: none of this work depends on
  * what was typed. Ordering belongs to the workspace ranker, which ranks on every keystroke.
- * Archived rows are what the hosts sent, so they change with their replies.
+ * Warm archived rows come from the cached recent-200 slice; remote archived rows are what the
+ * hosts sent, so they change with their replies.
  */
 function useWorkspaceRows(
   open: boolean,
+  warmArchivedWorkspaces: readonly ArchivedWorkspace[],
   archivedWorkspaces: readonly ArchivedWorkspace[],
 ): WorkspaceRows {
   const previousRows = useRef(new Map<string, CommandCenterWorkspaceResult>());
@@ -283,56 +354,42 @@ function useWorkspaceRows(
     return rows;
   }, [agents, iconDataByProjectViewKey, open, projects, showHost]);
 
-  const archived = useMemo(() => {
-    const activeIds = new Set(active.map((row) => row.id));
-    const hostLabels = new Map(hosts.map((host) => [host.serverId, host.label]));
-    return archivedWorkspaces.flatMap<CommandCenterWorkspaceResult>((workspace) => {
-      const id = `workspace:${workspace.key}`;
-      // A host's archive can trail its workspace list; the active row wins.
-      if (activeIds.has(id)) return [];
-      const project = workspace.projectKey
-        ? getProjectSummaryForHostProject(projects, workspace.serverId, workspace.projectKey)
-        : undefined;
-      const projectName = project?.projectName ?? workspace.projectName ?? workspace.name;
-      const openAgent = (agentId?: string) => {
-        clearCommandCenterFocusRestoreElement();
-        openArchivedWorkspace(workspace, agentId);
-      };
-      return [
-        {
-          kind: "workspace",
-          id,
-          title: workspace.name,
-          subtitle: joinSubtitleParts([
-            showHost ? (hostLabels.get(workspace.serverId) ?? workspace.serverId) : null,
-            projectName,
-            workspace.branch,
-          ]),
-          serverId: workspace.serverId,
-          workspaceId: workspace.workspaceId,
-          project: {
-            viewKey: project?.viewKey ?? `archived:${workspace.key}`,
-            name: projectName,
-            iconDataUri: project ? (iconDataByProjectViewKey.get(project.viewKey) ?? null) : null,
-          },
-          changeRequestNumber: null,
-          activityAt: workspace.archivedAt,
-          agents: titledAgents(workspace.agents),
-          matchedAgent: null,
-          archived: true,
-          background: false,
-          run: () => openAgent(),
-          openAgent,
-        },
-      ];
-    });
-  }, [active, archivedWorkspaces, hosts, iconDataByProjectViewKey, projects, showHost]);
+  const activeIds = useMemo(() => new Set(active.map((row) => row.id)), [active]);
+
+  const warmArchived = useMemo(
+    () =>
+      mapArchivedWorkspaceRows({
+        archivedWorkspaces: warmArchivedWorkspaces,
+        activeIds,
+        hosts,
+        projects,
+        iconDataByProjectViewKey,
+        showHost,
+      }),
+    [activeIds, hosts, iconDataByProjectViewKey, projects, showHost, warmArchivedWorkspaces],
+  );
+
+  const archived = useMemo(
+    () =>
+      mapArchivedWorkspaceRows({
+        archivedWorkspaces,
+        activeIds,
+        hosts,
+        projects,
+        iconDataByProjectViewKey,
+        showHost,
+      }),
+    [activeIds, archivedWorkspaces, hosts, iconDataByProjectViewKey, projects, showHost],
+  );
 
   // Opening a workspace route loads that workspace before the rest of the directory, so rows
   // are no sign that the list is complete.
   const loading = agentsLoading || projectsLoading || workspacesArriving;
   // A new object would rebuild every section, and every mounted row, on each render.
-  return useMemo(() => ({ active, archived, loading }), [active, archived, loading]);
+  return useMemo(
+    () => ({ active, warmArchived, archived, loading }),
+    [active, archived, loading, warmArchived],
+  );
 }
 
 /**
@@ -362,11 +419,17 @@ interface CommandCenterState {
   setQuery(query: string): void;
   rows: readonly CommandCenterListRow[];
   offsets: readonly number[];
-  fileSearchLoading: boolean;
+  /** Any remote search source is currently in flight (drives input spinner). */
+  remoteSearchLoading: boolean;
+  remoteSearchLoadingLabel: string;
+  /** Calm muted footer line shown at the far end while remote search is pending. */
+  remoteSearchFooterText: string | null;
   /** Why the open list is missing results. */
   searchError: string | null;
-  /** The archived list is still on its way, so an empty list does not mean no matches. */
-  archivedListPending: boolean;
+  /** Any search or primary hydration is still pending, so an empty list does not mean no matches. */
+  searchPending: boolean;
+  /** True while the Archived tab waits for both its lists before showing either. */
+  showArchivedSkeleton: boolean;
   /** What an empty list says. */
   emptyText: string;
   /** Asks for the next page when the list reaches its end. */
@@ -378,6 +441,7 @@ interface CommandCenterState {
 }
 
 interface CommandCenterArchive {
+  warmWorkspaces: readonly ArchivedWorkspace[];
   workspaces: readonly ArchivedWorkspace[];
   matchedByHost: boolean;
   searchPending: boolean;
@@ -407,6 +471,10 @@ function useCommandCenterArchive(input: {
     includeBackground: input.showBackground,
     enabled: input.listing,
   });
+  const listingWorkspaces =
+    input.listing && input.query.trim() && !list.matchedByHost && list.workspaces.length === 0
+      ? search.warmWorkspaces
+      : list.workspaces;
   let footnote: string | undefined;
   if (input.listing && list.hasMore && !list.pending) {
     footnote = t(
@@ -417,8 +485,9 @@ function useCommandCenterArchive(input: {
     );
   }
   return {
-    workspaces: input.listing ? list.workspaces : search.workspaces,
-    matchedByHost: search.matchedByHost,
+    warmWorkspaces: input.searching ? search.warmWorkspaces : [],
+    workspaces: input.listing ? listingWorkspaces : search.workspaces,
+    matchedByHost: input.listing ? list.matchedByHost : search.matchedByHost,
     searchPending: search.pending,
     listPending: input.listing && list.pending,
     error: input.listing ? list.error : search.error,
@@ -427,10 +496,10 @@ function useCommandCenterArchive(input: {
 }
 
 interface CommandCenterArchivedAgents {
-  results: readonly CommandCenterResult[];
+  results: readonly CommandCenterArchivedAgentResult[];
   pending: boolean;
+  matchedByHost: boolean;
   error: string | null;
-  emptyText: string;
   loadMore: (() => void) | undefined;
 }
 
@@ -439,28 +508,303 @@ function sublistSearchesHost(sublist: CommandCenterSublist | null): boolean {
   return sublist !== null && sublist.kind !== "items";
 }
 
-/** The open workspace's archived agents, while their sub-list is open. */
+/** The open workspace's archived agents, loaded when the Archived tab is open inside a workspace. */
 function useCommandCenterArchivedAgents(input: {
   open: boolean;
-  sublist: CommandCenterSublist | null;
+  isArchivedTab: boolean;
   workspace: { serverId: string; workspaceId: string } | null;
   query: string;
 }): CommandCenterArchivedAgents {
-  const { t } = useTranslation();
-  const listing = input.open && input.sublist?.kind === "archived-agents";
+  const listing = input.open && input.isArchivedTab && input.workspace !== null;
   const list = useArchivedAgentsCommandCenterList({
     workspace: input.workspace,
     query: input.query,
     enabled: listing,
   });
-  const listsAll = listing && !input.query.trim();
   return {
     results: list.results,
     pending: listing && list.pending,
+    matchedByHost: listing && list.matchedByHost,
     error: listing ? list.error : null,
-    emptyText: listsAll ? t("archivedAgents.empty") : t("shell.commandCenter.noMatches"),
     loadMore: listing ? list.loadMore : undefined,
   };
+}
+
+function buildRemoteSearchSources(input: {
+  open: boolean;
+  isFileSublist: boolean;
+  listsWorkspaces: boolean;
+  isArchivedTab: boolean;
+  hasWorkspace: boolean;
+  query: string;
+  fileSearchLoading: boolean;
+  fileSearchError: string | null;
+  archived: CommandCenterArchive;
+  archivedAgents: CommandCenterArchivedAgents;
+  searchingArchivedLabel: string;
+}): CommandCenterSearchSource[] {
+  if (!input.open) return [];
+  const sources: CommandCenterSearchSource[] = [];
+  if (input.isFileSublist) {
+    sources.push({
+      id: "files",
+      band: "far",
+      order: 0,
+      pending: input.fileSearchLoading,
+      error: input.fileSearchError,
+      sections: [],
+    });
+  }
+  if (input.listsWorkspaces) {
+    sources.push({
+      id: "archived-workspaces",
+      band: "far",
+      order: 10,
+      pending: input.archived.searchPending,
+      pendingLabel: input.searchingArchivedLabel,
+      error: input.archived.error,
+      sections: [],
+    });
+  }
+  if (input.isArchivedTab) {
+    if (input.hasWorkspace) {
+      sources.push({
+        id: "archived-agents",
+        band: "far",
+        order: 5,
+        pending: input.archivedAgents.pending,
+        pendingLabel: input.query.trim() ? input.searchingArchivedLabel : undefined,
+        error: input.archivedAgents.error,
+        sections: [],
+      });
+    }
+    sources.push({
+      id: "archived-workspaces-list",
+      band: "far",
+      order: 10,
+      pending: input.archived.listPending,
+      pendingLabel: input.query.trim() ? input.searchingArchivedLabel : undefined,
+      error: input.archived.error,
+      sections: [],
+    });
+  }
+  return sources;
+}
+
+function resolveEmptyText(input: {
+  isArchivedTab: boolean;
+  query: string;
+  noArchivedWorkspacesText: string;
+  noMatchesText: string;
+}): string {
+  if (input.isArchivedTab && !input.query.trim()) {
+    return input.noArchivedWorkspacesText;
+  }
+  return input.noMatchesText;
+}
+
+function useCommandCenterFocus(open: boolean, getInputHandle: () => EditingTextInputHandle | null) {
+  const actionRegistry = useActionRegistry();
+  const previousOpenRef = useRef(open);
+  useEffect(() => {
+    const wasOpen = previousOpenRef.current;
+    previousOpenRef.current = open;
+    if (open) {
+      const timer = setTimeout(() => getInputHandle()?.focus(), 0);
+      return () => clearTimeout(timer);
+    }
+    if (!wasOpen) return;
+    const element = takeCommandCenterFocusRestoreElement();
+    if (!element) return;
+    return focusWithRetries({
+      focus: () => element.focus(),
+      isFocused: () => typeof document !== "undefined" && document.activeElement === element,
+      onTimeout: () => actionRegistry.dispatch("paseo/message-input.focus"),
+    });
+  }, [actionRegistry, getInputHandle, open]);
+}
+
+function handleCommandCenterKey(input: {
+  event: { key: string; shiftKey?: boolean };
+  open: boolean;
+  activeSublist: CommandCenterSublist | null;
+  tab: CommandCenterTab;
+  tabs: readonly CommandCenterTab[];
+  query: string;
+  listDirection: CommandCenterListDirection;
+  interaction: CommandCenterInteraction;
+  requestClose(): void;
+  exitSublist(): void;
+  setTab(tab: CommandCenterTab): void;
+  select(result: CommandCenterResult): void;
+}): boolean {
+  if (!input.open) return false;
+  const pressed = input.event.key;
+  if (pressed === "Escape") {
+    input.requestClose();
+    return true;
+  }
+  if (pressed === "Tab") {
+    if (input.activeSublist) return false;
+    input.setTab(
+      rotateCommandCenterTab(input.tab, input.event.shiftKey ? "previous" : "next", input.tabs),
+    );
+    return true;
+  }
+  if (pressed === "Backspace" && !input.query) {
+    if (input.activeSublist) {
+      input.exitSublist();
+      return true;
+    }
+    if (input.tab !== "all") {
+      input.setTab("all");
+      return true;
+    }
+  }
+  if (pressed === "Enter") {
+    return input.interaction.confirm(input.select);
+  }
+  if (pressed !== "ArrowDown" && pressed !== "ArrowUp") return false;
+  return input.interaction.move(moveForArrowKey(input.listDirection, pressed));
+}
+
+/**
+ * The Archived tab's unqueried lists, archived agents and archived workspaces, have not both
+ * answered. Only these hold the tab back: rows render from the deferred query, so a search that
+ * is still loading must not blank the rows the last query showed.
+ */
+function archivedListsArePending(input: {
+  query: string;
+  workspacesPending: boolean;
+  agentsPending: boolean;
+}): boolean {
+  return !input.query.trim() && (input.workspacesPending || input.agentsPending);
+}
+
+/** The Archived tab holds its rows until both its lists answer. */
+function shouldShowArchivedSkeleton(input: {
+  isArchivedTab: boolean;
+  listsPending: boolean;
+  error: string | null;
+}): boolean {
+  return input.isArchivedTab && input.listsPending && !input.error;
+}
+
+function useCommandCenterNavigation(input: {
+  open: boolean;
+  activeSublist: CommandCenterSublist | null;
+  requestedSublist: ReturnType<typeof useKeyboardShortcutsStore.getState>["commandCenterSublist"];
+  tab: CommandCenterTab;
+  tabs: readonly CommandCenterTab[];
+  query: string;
+  listDirection: CommandCenterListDirection;
+  interaction: CommandCenterInteraction;
+  getInputHandle: () => EditingTextInputHandle | null;
+  setOpen: (open: boolean) => void;
+  setTab: (tab: CommandCenterTab) => void;
+  setSublist: (sublist: { id: string; openedDirectly: boolean } | null) => void;
+}) {
+  const {
+    open,
+    activeSublist,
+    requestedSublist,
+    tab,
+    tabs,
+    query,
+    listDirection,
+    interaction,
+    getInputHandle,
+    setOpen,
+    setTab,
+    setSublist,
+  } = input;
+  const clearQueryAndFocus = useCallback(() => {
+    interaction.setQuery("");
+    const field = getInputHandle();
+    field?.replaceText("");
+    field?.focus();
+  }, [getInputHandle, interaction]);
+
+  const enterSublist = useCallback(
+    (sublistId: string) => {
+      setSublist({ id: sublistId, openedDirectly: false });
+      clearQueryAndFocus();
+    },
+    [clearQueryAndFocus, setSublist],
+  );
+
+  const exitSublist = useCallback(() => {
+    interaction.cancelConfirm();
+    setSublist(null);
+    clearQueryAndFocus();
+  }, [clearQueryAndFocus, interaction, setSublist]);
+
+  const close = useCallback(() => {
+    interaction.cancelConfirm();
+    setOpen(false);
+  }, [interaction, setOpen]);
+
+  const requestClose = useCallback(() => {
+    if (activeSublist && !requestedSublist?.openedDirectly) {
+      exitSublist();
+      return;
+    }
+    close();
+  }, [activeSublist, close, exitSublist, requestedSublist?.openedDirectly]);
+
+  const select = useCallback(
+    (result: CommandCenterResult) => {
+      if (result.kind === "contribution" && result.contribution.sublist) {
+        enterSublist(result.contribution.sublist.id);
+        return;
+      }
+      setOpen(false);
+      void result.run?.();
+    },
+    [enterSublist, setOpen],
+  );
+
+  const selectTab = useCallback(
+    (next: CommandCenterTab) => {
+      setTab(next);
+      // A tab click must not take typing away from the search field.
+      getInputHandle()?.focus();
+    },
+    [getInputHandle, setTab],
+  );
+
+  const key = useCallback(
+    (event: { key: string; shiftKey?: boolean }): boolean =>
+      handleCommandCenterKey({
+        event,
+        open,
+        activeSublist,
+        tab,
+        tabs,
+        query,
+        listDirection,
+        interaction,
+        requestClose,
+        exitSublist,
+        setTab,
+        select,
+      }),
+    [
+      activeSublist,
+      exitSublist,
+      open,
+      query,
+      requestClose,
+      tab,
+      tabs,
+      select,
+      setTab,
+      interaction,
+      listDirection,
+    ],
+  );
+
+  return { exitSublist, close, requestClose, select, selectTab, key };
 }
 
 function useCommandCenterState(
@@ -469,7 +813,6 @@ function useCommandCenterState(
   interaction: CommandCenterInteraction,
   getInputHandle: () => EditingTextInputHandle | null,
 ): CommandCenterState {
-  const actionRegistry = useActionRegistry();
   const { t } = useTranslation();
   const open = useKeyboardShortcutsStore((state) => state.commandCenterOpen);
   const requestedTab = useKeyboardShortcutsStore((state) => state.commandCenterTab);
@@ -478,49 +821,46 @@ function useCommandCenterState(
   const setTab = useKeyboardShortcutsStore((state) => state.setCommandCenterTab);
   const setSublist = useKeyboardShortcutsStore((state) => state.setCommandCenterSublist);
   const snapshot = useCommandCenterContributions();
-  const previousOpenRef = useRef(open);
   // Only the query: rows read the active row and hover themselves (see `./row-state`), so moving
   // the active row does not re-render the command center.
   const query = useSyncExternalStore(interaction.subscribe, () => interaction.getSnapshot().query);
+  // Decouple ranking/projection from urgent TextInput updates so fast typing stays smooth.
+  const deferredQuery = useDeferredValue(query);
+  const isQueryDeferred = deferredQuery !== query;
   const activeWorkspace = useActiveWorkspaceSelection();
   const hasWorkspace = activeWorkspace !== null;
   const tabs = availableCommandCenterTabs();
   const tab = resolveCommandCenterTab(requestedTab, tabs);
-  const archivedSublist = useMemo<CommandCenterSublist>(
-    () => ({
-      kind: "archived-workspaces",
-      id: COMMAND_CENTER_ARCHIVED_SUBLIST_ID,
-      title: t("shell.commandCenter.archivedWorkspaces"),
-      placeholder: t("shell.commandCenter.archivedPlaceholder"),
-    }),
-    [t],
-  );
   const activeSublist = useMemo(
     () =>
       resolveCommandCenterSublist({
         activeSublist: requestedSublist,
         contributions: snapshot.contributions,
-        builtIn: [archivedSublist],
       }),
-    [archivedSublist, requestedSublist, snapshot.contributions],
+    [requestedSublist, snapshot.contributions],
   );
   const showBackground = useSidebarViewStore((state) => state.showBackground);
   const listsWorkspaces = !activeSublist && (tab === "all" || tab === "workspaces");
   const isFileSublist = activeSublist?.kind === "workspace-files";
-  const isArchivedSublist = activeSublist?.kind === "archived-workspaces";
+  const isArchivedTab = !activeSublist && tab === "archived";
   const archivedAgents = useCommandCenterArchivedAgents({
     open,
-    sublist: activeSublist,
+    isArchivedTab,
     workspace: activeWorkspace,
     query,
   });
   const archived = useCommandCenterArchive({
     query,
-    searching: open && listsWorkspaces,
-    listing: open && isArchivedSublist,
+    searching: open && (listsWorkspaces || (isArchivedTab && Boolean(query.trim()))),
+    listing: open && isArchivedTab,
     showBackground,
   });
-  const workspaceRows = useWorkspaceRows(open, archived.workspaces);
+  const archivedListsPending = archivedListsArePending({
+    query,
+    workspacesPending: archived.listPending,
+    agentsPending: archivedAgents.pending,
+  });
+  const workspaceRows = useWorkspaceRows(open, archived.warmWorkspaces, archived.workspaces);
   const [rankWorkspaces] = useState(createWorkspaceRanker);
   const currentWorkspaceId = activeWorkspace
     ? `workspace:${activeWorkspace.serverId}:${activeWorkspace.workspaceId}`
@@ -552,9 +892,10 @@ function useCommandCenterState(
         ? buildCommandCenterSections({
             tab,
             sublist: activeSublist,
-            query,
+            query: deferredQuery,
             rankWorkspaces,
             workspaces: workspaceRows.active,
+            warmArchivedWorkspaces: workspaceRows.warmArchived,
             archivedWorkspaces: workspaceRows.archived,
             archivedMatchedByHost: archived.matchedByHost,
             archivedFootnote: archived.footnote,
@@ -563,9 +904,14 @@ function useCommandCenterState(
             contributions: snapshot.contributions,
             files,
             archivedAgents: archivedAgents.results,
+            archivedAgentsMatchedByHost: archivedAgents.matchedByHost,
+            archivedListsPending,
             titles: {
               recentWorkspaces: t("shell.commandCenter.recentWorkspaces"),
               workspaces: t("shell.commandCenter.workspaces"),
+              archived: t("sidebar.archived.title"),
+              archivedAgents: t("archivedAgents.title"),
+              archivedWorkspaces: t("shell.commandCenter.archivedWorkspaces"),
               files: t("shell.commandCenter.files"),
             },
           })
@@ -574,11 +920,13 @@ function useCommandCenterState(
       activeSublist,
       archived.footnote,
       archived.matchedByHost,
+      archivedAgents.matchedByHost,
       archivedAgents.results,
+      archivedListsPending,
       currentWorkspaceId,
+      deferredQuery,
       files,
       open,
-      query,
       rankWorkspaces,
       showBackground,
       snapshot.contributions,
@@ -591,54 +939,63 @@ function useCommandCenterState(
     () => projectCommandCenterRows(sections, listMetrics, listDirection),
     [listDirection, listMetrics, sections],
   );
-  const clearQueryAndFocus = useCallback(() => {
-    interaction.setQuery("");
-    const input = getInputHandle();
-    input?.replaceText("");
-    input?.focus();
-  }, [getInputHandle, interaction]);
-
-  const enterSublist = useCallback(
-    (sublistId: string) => {
-      setSublist({ id: sublistId, openedDirectly: false });
-      clearQueryAndFocus();
-    },
-    [clearQueryAndFocus, setSublist],
+  const { exitSublist, close, requestClose, select, selectTab, key } = useCommandCenterNavigation({
+    open,
+    activeSublist,
+    requestedSublist,
+    tab,
+    tabs,
+    query,
+    listDirection,
+    interaction,
+    getInputHandle,
+    setOpen,
+    setTab,
+    setSublist,
+  });
+  const searchingArchivedLabel = t("shell.commandCenter.searchingArchived");
+  const remoteSources = useMemo<CommandCenterSearchSource[]>(
+    () =>
+      buildRemoteSearchSources({
+        open,
+        isFileSublist,
+        listsWorkspaces,
+        isArchivedTab,
+        hasWorkspace,
+        query,
+        fileSearchLoading,
+        fileSearchError,
+        archived,
+        archivedAgents,
+        searchingArchivedLabel,
+      }),
+    [
+      archived,
+      archivedAgents,
+      fileSearchError,
+      fileSearchLoading,
+      hasWorkspace,
+      isArchivedTab,
+      isFileSublist,
+      listsWorkspaces,
+      open,
+      query,
+      searchingArchivedLabel,
+    ],
   );
-
-  const exitSublist = useCallback(() => {
-    interaction.cancelConfirm();
-    setSublist(null);
-    clearQueryAndFocus();
-  }, [clearQueryAndFocus, interaction, setSublist]);
-
-  const close = useCallback(() => {
-    interaction.cancelConfirm();
-    setOpen(false);
-  }, [interaction, setOpen]);
-  const requestClose = useCallback(() => {
-    if (activeSublist && !requestedSublist?.openedDirectly) {
-      exitSublist();
-      return;
-    }
-    close();
-  }, [activeSublist, close, exitSublist, requestedSublist?.openedDirectly]);
-  const select = useCallback(
-    (result: CommandCenterResult) => {
-      if (result.kind === "contribution" && result.contribution.sublist) {
-        enterSublist(result.contribution.sublist.id);
-        return;
-      }
-      setOpen(false);
-      void result.run?.();
-    },
-    [enterSublist, setOpen],
-  );
-  const hostListPending = archived.listPending || archivedAgents.pending;
-  const loading =
-    fileSearchLoading ||
-    hostListPending ||
-    (listsWorkspaces && (archived.searchPending || workspaceRows.loading));
+  const remoteStatus = useMemo(() => aggregateSearchSourcesStatus(remoteSources), [remoteSources]);
+  const loading = remoteStatus.pending || (listsWorkspaces && workspaceRows.loading);
+  const showArchivedSkeleton = shouldShowArchivedSkeleton({
+    isArchivedTab,
+    listsPending: archivedListsPending,
+    error: remoteStatus.error,
+  });
+  const emptyText = resolveEmptyText({
+    isArchivedTab,
+    query,
+    noArchivedWorkspacesText: t("shell.commandCenter.noArchivedWorkspaces"),
+    noMatchesText: t("shell.commandCenter.noMatches"),
+  });
   const scopeKey = activeSublist ? `sublist:${activeSublist.id}` : `tab:${tab}`;
   useLayoutEffect(() => {
     interaction.update({
@@ -646,7 +1003,9 @@ function useCommandCenterState(
       scopeKey,
       deferSelectionWhileLoading: sublistSearchesHost(activeSublist),
       followWhileLoading: listsWorkspaces && workspaceRows.loading,
-      query,
+      // Match the query that produced `projection`, so a deferred render never publishes stale
+      // rows as the live query's results.
+      query: deferredQuery,
       projection,
       loading,
       onConfirm: select,
@@ -658,7 +1017,7 @@ function useCommandCenterState(
     activeSublist,
     listsWorkspaces,
     workspaceRows.loading,
-    query,
+    deferredQuery,
     projection,
     loading,
     select,
@@ -671,75 +1030,7 @@ function useCommandCenterState(
     }
   }, [activeSublist, open, requestedSublist, setSublist]);
 
-  const selectTab = useCallback(
-    (next: CommandCenterTab) => {
-      setTab(next);
-      // A tab click must not take typing away from the search field.
-      getInputHandle()?.focus();
-    },
-    [getInputHandle, setTab],
-  );
-  const key = useCallback(
-    (event: { key: string; shiftKey?: boolean }): boolean => {
-      if (!open) return false;
-      const pressed = event.key;
-      if (pressed === "Escape") {
-        requestClose();
-        return true;
-      }
-      if (pressed === "Tab") {
-        if (activeSublist) return false;
-        setTab(rotateCommandCenterTab(tab, event.shiftKey ? "previous" : "next", tabs));
-        return true;
-      }
-      if (pressed === "Backspace" && !query) {
-        if (activeSublist) {
-          exitSublist();
-          return true;
-        }
-        if (tab !== "all") {
-          setTab("all");
-          return true;
-        }
-      }
-      if (pressed === "Enter") {
-        return interaction.confirm(select);
-      }
-      if (pressed !== "ArrowDown" && pressed !== "ArrowUp") return false;
-      return interaction.move(moveForArrowKey(listDirection, pressed));
-    },
-    [
-      activeSublist,
-      exitSublist,
-      open,
-      query,
-      requestClose,
-      tab,
-      tabs,
-      select,
-      setTab,
-      interaction,
-      listDirection,
-    ],
-  );
-
-  useEffect(() => {
-    const wasOpen = previousOpenRef.current;
-    previousOpenRef.current = open;
-    if (open) {
-      const timer = setTimeout(() => getInputHandle()?.focus(), 0);
-      return () => clearTimeout(timer);
-    }
-    if (!wasOpen) return;
-    const element = takeCommandCenterFocusRestoreElement();
-    if (!element) return;
-    const cancel = focusWithRetries({
-      focus: () => element.focus(),
-      isFocused: () => typeof document !== "undefined" && document.activeElement === element,
-      onTimeout: () => actionRegistry.dispatch("paseo/message-input.focus"),
-    });
-    return cancel;
-  }, [actionRegistry, getInputHandle, open]);
+  useCommandCenterFocus(open, getInputHandle);
 
   return {
     open,
@@ -752,10 +1043,15 @@ function useCommandCenterState(
     setQuery: interaction.setQuery,
     rows: projection.rows,
     offsets: projection.offsets,
-    fileSearchLoading,
-    searchError: fileSearchError ?? archived.error ?? archivedAgents.error,
-    archivedListPending: hostListPending,
-    emptyText: archivedAgents.emptyText,
+    remoteSearchLoading: remoteStatus.pending && !showArchivedSkeleton,
+    remoteSearchLoadingLabel: fileSearchLoading
+      ? t("shell.commandCenter.searchingFiles")
+      : (remoteStatus.pendingLabel ?? t("shell.commandCenter.searchingArchived")),
+    remoteSearchFooterText: remoteStatus.pendingLabel,
+    searchError: remoteStatus.error,
+    searchPending: loading || isQueryDeferred,
+    showArchivedSkeleton,
+    emptyText,
     loadMore: archivedAgents.loadMore,
     close,
     requestClose,
@@ -768,23 +1064,44 @@ interface ResultRowProps {
   result: CommandCenterResult;
   height: number;
   onSelect(result: CommandCenterResult): void;
+  showUnarchiveAction?: boolean;
 }
 
 export const CommandCenterResultRow = memo(function ResultRow({
   result,
   height,
   onSelect,
+  showUnarchiveAction = false,
 }: ResultRowProps) {
   recordRenderProfileReasons(`CommandCenterResultRow:${result.id}`, ["render"]);
+  if (showUnarchiveAction && result.kind === "workspace" && result.archived && result.unarchive) {
+    return (
+      <ArchivedWorkspaceResultRow
+        result={result}
+        unarchive={result.unarchive}
+        height={height}
+        onSelect={onSelect}
+      />
+    );
+  }
+  if (showUnarchiveAction && result.kind === "archived-agent") {
+    return <ArchivedAgentResultRow result={result} height={height} onSelect={onSelect} />;
+  }
+  return <PlainResultRow result={result} height={height} onSelect={onSelect} />;
+});
+
+function PlainResultRow({ result, height, onSelect }: Omit<ResultRowProps, "showUnarchiveAction">) {
   const active = useIsActiveCommandCenterRow(result.id);
   const pointerHoverEnabled = useCommandCenterPointerHover();
   const press = useCallback(() => onSelect(result), [onSelect, result]);
   const presentation = result.kind === "contribution" ? result.contribution.presentation : null;
   const choice = presentation?.kind === "choice" ? presentation : null;
-  const accessibilityLabel =
-    result.kind === "file"
-      ? [result.title, result.subtitle].filter(Boolean).join(" ")
-      : choice?.path.join(" › ");
+  let accessibilityLabel = choice?.path.join(" › ");
+  if (result.kind === "file") {
+    accessibilityLabel = [result.title, result.subtitle].filter(Boolean).join(" ");
+  } else if (result.kind === "archived-agent") {
+    accessibilityLabel = result.title;
+  }
   const accessibilityState = useMemo(
     () => (isNative && choice ? { selected: choice.selected } : undefined),
     [choice],
@@ -802,6 +1119,12 @@ export const CommandCenterResultRow = memo(function ResultRow({
     },
     [active, height, pointerHoverEnabled],
   );
+  let testID = presentation?.testId;
+  if (result.kind === "file") {
+    testID = `command-center-file-row-${result.filePath}`;
+  } else if (result.kind === "archived-agent") {
+    testID = `command-center-archived-agent-${result.agentId}`;
+  }
   return (
     <Pressable
       style={style}
@@ -811,9 +1134,7 @@ export const CommandCenterResultRow = memo(function ResultRow({
       accessibilityState={accessibilityState}
       aria-pressed={isWeb ? choice?.selected : undefined}
       tabIndex={isWeb ? -1 : undefined}
-      testID={
-        result.kind === "file" ? `command-center-file-row-${result.filePath}` : presentation?.testId
-      }
+      testID={testID}
     >
       {(state) => {
         const showHover =
@@ -829,14 +1150,211 @@ export const CommandCenterResultRow = memo(function ResultRow({
       }}
     </Pressable>
   );
-});
+}
+
+interface ArchivedRowFrameProps {
+  result: CommandCenterResult;
+  accessibilityLabel: string;
+  rowTestID: string;
+  unarchiveLabel: string;
+  unarchiveAriaLabel: string;
+  unarchiveTestID: string;
+  unarchiving: boolean;
+  onUnarchive(): void;
+  height: number;
+  onSelect(result: CommandCenterResult): void;
+  children: ReactNode;
+}
+
+function ArchivedRowFrame({
+  result,
+  accessibilityLabel,
+  rowTestID,
+  unarchiveLabel,
+  unarchiveAriaLabel,
+  unarchiveTestID,
+  unarchiving,
+  onUnarchive,
+  height,
+  onSelect,
+  children,
+}: ArchivedRowFrameProps) {
+  const active = useIsActiveCommandCenterRow(result.id);
+  const pointerHoverEnabled = useCommandCenterPointerHover();
+  const [pointerInside, setPointerInside] = useState(false);
+  const [pressed, setPressed] = useState(false);
+
+  const handlePointerEnter = useCallback(() => setPointerInside(true), []);
+  const handlePointerLeave = useCallback(() => setPointerInside(false), []);
+  const handlePress = useCallback(() => onSelect(result), [onSelect, result]);
+
+  const showHover = pointerHoverEnabled && pointerInside;
+  let stateStyle = null;
+  if (active || pressed) {
+    stateStyle = styles.activeRow;
+  } else if (showHover) {
+    stateStyle = styles.hoveredRow;
+  }
+
+  const rowStyle = useMemo(
+    () => [styles.row, styles.pressRow, { height }, stateStyle],
+    [height, stateStyle],
+  );
+
+  const unarchiveButton = useMemo(
+    () => (
+      <Button
+        variant="outline"
+        size="sm"
+        leftIcon={ArchiveRestore}
+        loading={unarchiving}
+        onPress={onUnarchive}
+        accessibilityLabel={unarchiveAriaLabel}
+        tabIndex={isWeb ? -1 : undefined}
+        style={styles.unarchiveButton}
+        testID={unarchiveTestID}
+      >
+        {unarchiveLabel}
+      </Button>
+    ),
+    [onUnarchive, unarchiveAriaLabel, unarchiveLabel, unarchiveTestID, unarchiving],
+  );
+
+  return (
+    <PressRow
+      style={rowStyle}
+      highlightStyle={styles.activeRow}
+      onHighlightChange={setPressed}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      tabIndex={isWeb ? -1 : undefined}
+      testID={rowTestID}
+      contentStyle={styles.pressRowMain}
+      actions={unarchiveButton}
+    >
+      {children}
+    </PressRow>
+  );
+}
+
+function ArchivedWorkspaceResultRow({
+  result,
+  unarchive,
+  height,
+  onSelect,
+}: {
+  result: CommandCenterWorkspaceResult;
+  unarchive: () => Promise<void>;
+  height: number;
+  onSelect(result: CommandCenterResult): void;
+}) {
+  const { t } = useTranslation();
+  const toast = useOptionalToast();
+  const key = result.id.slice("workspace:".length);
+  const unarchiving = useWorkspaceUnarchiving(key);
+
+  const handleUnarchive = useCallback(() => {
+    void unarchive().catch((error: unknown) => {
+      toast?.error(toArchiveErrorMessage(error));
+    });
+  }, [toast, unarchive]);
+
+  const accessibilityLabel = [result.title, result.subtitle, result.matchedAgent?.title]
+    .filter(Boolean)
+    .join(" ");
+  const unarchiveLabel = t("sidebar.archived.unarchive");
+
+  return (
+    <ArchivedRowFrame
+      result={result}
+      accessibilityLabel={accessibilityLabel}
+      rowTestID={`command-center-workspace-${key}`}
+      unarchiveLabel={unarchiveLabel}
+      unarchiveAriaLabel={`${unarchiveLabel} ${result.title}`}
+      unarchiveTestID={`command-center-unarchive-${key}`}
+      unarchiving={unarchiving}
+      onUnarchive={handleUnarchive}
+      height={height}
+      onSelect={onSelect}
+    >
+      <WorkspaceResultMain result={result} backdrop="surface0" />
+    </ArchivedRowFrame>
+  );
+}
+
+function ArchivedAgentResultRow({
+  result,
+  height,
+  onSelect,
+}: {
+  result: CommandCenterArchivedAgentResult;
+  height: number;
+  onSelect(result: CommandCenterResult): void;
+}) {
+  const { t } = useTranslation();
+  const toast = useOptionalToast();
+  const queryClient = useQueryClient();
+  const { unarchive, isUnarchiving } = useUnarchiveAgent({
+    serverId: result.serverId,
+    agentId: result.agentId,
+  });
+
+  const handleUnarchive = useCallback(() => {
+    void (async () => {
+      try {
+        const ok = await unarchive({
+          onRefreshed: (refreshed) => {
+            if (refreshed.historyDiverged) {
+              toast?.show(t("workspace.tabs.toasts.reloadedAgentHistoryDiverged"), {
+                variant: "warning",
+              });
+            }
+          },
+        });
+        if (ok) {
+          void queryClient.invalidateQueries({
+            queryKey: archivedAgentsQueryKey(result.serverId, result.workspaceId),
+          });
+        }
+      } catch (error: unknown) {
+        toast?.error(toArchiveErrorMessage(error));
+      }
+    })();
+  }, [queryClient, result.serverId, result.workspaceId, t, toast, unarchive]);
+
+  const unarchiveLabel = t("agentPanel.archived.unarchive");
+
+  return (
+    <ArchivedRowFrame
+      result={result}
+      accessibilityLabel={result.title}
+      rowTestID={`command-center-archived-agent-${result.agentId}`}
+      unarchiveLabel={unarchiveLabel}
+      unarchiveAriaLabel={`${unarchiveLabel} ${result.title}`}
+      unarchiveTestID={`command-center-unarchive-agent-${result.agentId}`}
+      unarchiving={isUnarchiving}
+      onUnarchive={handleUnarchive}
+      height={height}
+      onSelect={onSelect}
+    >
+      <ArchivedAgentMain result={result} />
+    </ArchivedRowFrame>
+  );
+}
 
 /**
  * Text with the query's terms marked. Marks use the same matcher options the rows were ranked
  * with, so a mark always points at something that made the row match.
  */
-function QueryHighlightedText({ text, ...props }: Omit<HighlightedTextProps, "ranges">) {
-  const ranges = useQueryHighlightRanges(text);
+function QueryHighlightedText({
+  text,
+  typoTolerant,
+  ...props
+}: Omit<HighlightedTextProps, "ranges"> & { typoTolerant?: boolean }) {
+  const ranges = useQueryHighlightRanges(text, typoTolerant ? { typoTolerant: true } : undefined);
   return <HighlightedText text={text} ranges={ranges} {...props} />;
 }
 
@@ -848,21 +1366,26 @@ function QueryHighlightedText({ text, ...props }: Omit<HighlightedTextProps, "ra
 function SubtitleWithTimestamp({
   subtitle,
   activityAt,
+  typoTolerant,
   testID,
 }: {
   subtitle: string;
   activityAt: Date | null;
+  typoTolerant?: boolean;
   testID: string;
 }) {
   const timeAgo = useTimeAgo(activityAt);
   return (
     <View style={styles.subtitleLine}>
-      <QueryHighlightedText
-        text={subtitle}
-        style={[styles.subtitle, styles.subtitleText]}
-        numberOfLines={1}
-        testID={testID}
-      />
+      {subtitle ? (
+        <QueryHighlightedText
+          text={subtitle}
+          typoTolerant={typoTolerant}
+          style={[styles.subtitle, styles.subtitleText]}
+          numberOfLines={1}
+          testID={testID}
+        />
+      ) : null}
       {timeAgo ? (
         <Text
           style={[styles.subtitle, styles.subtitleTime]}
@@ -884,9 +1407,11 @@ function SubtitleWithTimestamp({
 function MatchedAgentLine({
   agent,
   serverId,
+  typoTolerant,
 }: {
   agent: CommandCenterWorkspaceAgent;
   serverId: string;
+  typoTolerant?: boolean;
 }) {
   const ProviderIcon = useProviderIcon(agent.provider, serverId);
   const Icon = useMemo(() => withUnistyles(ProviderIcon, providerIconMapping), [ProviderIcon]);
@@ -897,6 +1422,7 @@ function MatchedAgentLine({
       </View>
       <QueryHighlightedText
         text={agent.title}
+        typoTolerant={typoTolerant}
         style={[styles.subtitle, styles.subtitleText]}
         numberOfLines={1}
       />
@@ -965,6 +1491,78 @@ function FileResultContent({ result }: { result: CommandCenterFileResult }) {
   );
 }
 
+function WorkspaceResultMain({
+  result,
+  backdrop,
+}: {
+  result: CommandCenterWorkspaceResult;
+  backdrop: SurfaceBackdrop;
+}) {
+  return (
+    <View style={[styles.rowMain, styles.rowMainMultiLine]}>
+      <View style={[styles.iconSlot, styles.iconSlotMultiLine]}>
+        {/* An archived workspace runs nothing, so it has no status to show. */}
+        {result.archived ? (
+          <DecorativeProjectIcon project={result.project} />
+        ) : (
+          <WorkspaceResultIcon result={result} backdrop={backdrop} />
+        )}
+      </View>
+      <View style={styles.textContent}>
+        <QueryHighlightedText
+          text={result.title}
+          typoTolerant={result.archived}
+          style={styles.title}
+          numberOfLines={1}
+        />
+        <SubtitleWithTimestamp
+          subtitle={result.subtitle}
+          activityAt={result.activityAt}
+          typoTolerant={result.archived}
+          testID="command-center-workspace-subtitle"
+        />
+        {result.matchedAgent ? (
+          <MatchedAgentLine
+            agent={result.matchedAgent}
+            serverId={result.serverId}
+            typoTolerant={result.archived}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function ArchivedAgentIcon({ provider, serverId }: { provider: string; serverId: string }) {
+  const ProviderIcon = useProviderIcon(provider, serverId);
+  const Icon = useMemo(() => withUnistyles(ProviderIcon, providerIconMapping), [ProviderIcon]);
+  return <Icon size={16} />;
+}
+
+function ArchivedAgentMain({ result }: { result: CommandCenterArchivedAgentResult }) {
+  return (
+    <View style={[styles.rowMain, styles.rowMainMultiLine]}>
+      <View style={[styles.iconSlot, styles.iconSlotMultiLine]}>
+        <ArchivedAgentIcon provider={result.provider} serverId={result.serverId} />
+      </View>
+      <View style={styles.textContent}>
+        <QueryHighlightedText
+          text={result.title}
+          typoTolerant
+          style={styles.title}
+          numberOfLines={1}
+        />
+        <SubtitleWithTimestamp
+          subtitle=""
+          activityAt={result.activityAt}
+          typoTolerant
+          testID="command-center-agent-subtitle"
+        />
+      </View>
+    </View>
+  );
+}
+
 function WorkspaceResultContent({
   result,
   backdrop,
@@ -975,27 +1573,7 @@ function WorkspaceResultContent({
   const key = result.id.slice("workspace:".length);
   return (
     <View style={styles.rowContent} testID={`command-center-workspace-${key}`}>
-      <View style={[styles.rowMain, styles.rowMainMultiLine]}>
-        <View style={[styles.iconSlot, styles.iconSlotMultiLine]}>
-          {/* An archived workspace runs nothing, so it has no status to show. */}
-          {result.archived ? (
-            <DecorativeProjectIcon project={result.project} />
-          ) : (
-            <WorkspaceResultIcon result={result} backdrop={backdrop} />
-          )}
-        </View>
-        <View style={styles.textContent}>
-          <QueryHighlightedText text={result.title} style={styles.title} numberOfLines={1} />
-          <SubtitleWithTimestamp
-            subtitle={result.subtitle}
-            activityAt={result.activityAt}
-            testID="command-center-workspace-subtitle"
-          />
-          {result.matchedAgent ? (
-            <MatchedAgentLine agent={result.matchedAgent} serverId={result.serverId} />
-          ) : null}
-        </View>
-      </View>
+      <WorkspaceResultMain result={result} backdrop={backdrop} />
       {result.archived ? <ArchivedBadge /> : null}
     </View>
   );
@@ -1129,6 +1707,13 @@ function ResultContent({
   if (result.kind === "workspace") {
     return <WorkspaceResultContent result={result} backdrop={backdrop} />;
   }
+  if (result.kind === "archived-agent") {
+    return (
+      <View style={styles.rowContent}>
+        <ArchivedAgentMain result={result} />
+      </View>
+    );
+  }
   if (result.contribution.presentation.kind === "action") {
     return <ActionResultContent result={result} />;
   }
@@ -1156,13 +1741,61 @@ const SectionRow = memo(function SectionRow({
 const ROOT_OVERLAY_KEYS = ["Escape", "Enter", "ArrowUp", "ArrowDown", "Tab"] as const;
 const SUBLIST_OVERLAY_KEYS = ["Escape", "Enter", "ArrowUp", "ArrowDown"] as const;
 
+const ARCHIVED_SKELETON_ROWS = [
+  { key: "0", opacity: 1, titleWidth: "44%", subtitleWidth: "34%" },
+  { key: "1", opacity: 0.85, titleWidth: "56%", subtitleWidth: "40%" },
+  { key: "2", opacity: 0.7, titleWidth: "38%", subtitleWidth: "28%" },
+  { key: "3", opacity: 0.55, titleWidth: "50%", subtitleWidth: "36%" },
+  { key: "4", opacity: 0.4, titleWidth: "42%", subtitleWidth: "30%" },
+] as const;
+
+function ArchivedTabSkeleton({ rowHeight }: { rowHeight: number }) {
+  const { t } = useTranslation();
+  const pulse = useSkeletonPulse();
+  return (
+    <View
+      testID="command-center-archived-skeleton"
+      accessibilityRole="progressbar"
+      accessibilityLabel={t("common.states.loading")}
+    >
+      {ARCHIVED_SKELETON_ROWS.map((row) => (
+        <View key={row.key} style={[styles.row, { height: rowHeight, opacity: row.opacity }]}>
+          <View style={styles.rowContent}>
+            <View style={[styles.rowMain, styles.rowMainMultiLine]}>
+              <View style={[styles.iconSlot, styles.iconSlotMultiLine]}>
+                <SkeletonPulse pulse={pulse} style={styles.skeletonIcon} />
+              </View>
+              <View style={styles.skeletonText}>
+                <SkeletonPulse
+                  pulse={pulse}
+                  style={[styles.skeletonTitle, { width: row.titleWidth }]}
+                />
+                <SkeletonPulse
+                  pulse={pulse}
+                  style={[styles.skeletonSubtitle, { width: row.subtitleWidth }]}
+                />
+              </View>
+            </View>
+            <SkeletonPulse pulse={pulse} style={styles.skeletonButton} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const TAB_PLACEHOLDER_KEYS = {
   all: "shell.commandCenter.placeholder",
   workspaces: "shell.commandCenter.workspacePlaceholder",
+  archived: "shell.commandCenter.archivedPlaceholder",
   actions: "shell.commandCenter.actionPlaceholder",
 } as const satisfies Record<CommandCenterTab, string>;
 
-export function CommandCenter() {
+export function CommandCenter({
+  compactBottomSheet = usesCompactBottomSheet,
+}: {
+  compactBottomSheet?: boolean;
+} = {}) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
   // The phone's LegendList or the panel's FlatList: both scroll by offset.
@@ -1171,15 +1804,18 @@ export function CommandCenter() {
     listRef.current = list;
   }, []);
   const inputRef = useRef<EditingTextInputHandle>(null);
-  const showFullscreen = isCompact && usesCompactBottomSheet;
+  const showFullscreen = isCompact && compactBottomSheet;
   const getInputHandle = useCallback(() => inputRef.current, []);
   const [interaction] = useState(() =>
     createCommandCenterInteraction((offset) => {
       listRef.current?.scrollToOffset({ offset, animated: false });
     }),
   );
+  const listMetrics = isCompact
+    ? COMMAND_CENTER_LIST_METRICS.compact
+    : COMMAND_CENTER_LIST_METRICS.desktop;
   const state = useCommandCenterState(
-    isCompact ? COMMAND_CENTER_LIST_METRICS.compact : COMMAND_CENTER_LIST_METRICS.desktop,
+    listMetrics,
     showFullscreen ? "bottom-up" : "top-down",
     interaction,
     getInputHandle,
@@ -1192,20 +1828,41 @@ export function CommandCenter() {
     },
     [interaction],
   );
+  const loadMoreAgents = state.loadMore;
+  const archivedAgentsEndOffset = useMemo(
+    () => findArchivedAgentsEndOffset(state.rows, state.offsets),
+    [state.offsets, state.rows],
+  );
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      interaction.scrolled(event.nativeEvent.contentOffset.y);
+      const offset = event.nativeEvent.contentOffset.y;
+      interaction.scrolled(offset);
+      const viewport = event.nativeEvent.layoutMeasurement.height;
+      if (
+        loadMoreAgents &&
+        archivedAgentsEndOffset !== null &&
+        viewport > 0 &&
+        offset + viewport >= archivedAgentsEndOffset - viewport * 0.5
+      ) {
+        loadMoreAgents();
+      }
     },
-    [interaction],
+    [archivedAgentsEndOffset, interaction, loadMoreAgents],
   );
+  const showUnarchiveAction = state.tab === "archived" && !state.activeSublist;
   const renderRow = useCallback(
     (row: CommandCenterListRow) =>
       row.kind === "section" ? (
         <SectionRow title={row.title} divider={row.divider} height={row.height} />
       ) : (
-        <CommandCenterResultRow result={row.result} height={row.height} onSelect={state.select} />
+        <CommandCenterResultRow
+          result={row.result}
+          height={row.height}
+          onSelect={state.select}
+          showUnarchiveAction={showUnarchiveAction}
+        />
       ),
-    [state.select],
+    [showUnarchiveAction, state.select],
   );
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<CommandCenterListRow>) => renderRow(item),
@@ -1220,14 +1877,36 @@ export function CommandCenter() {
     [state.offsets, state.rows],
   );
   const keyExtractor = useCallback((row: CommandCenterListRow) => row.key, []);
-  const empty = useMemo(
+  const empty = useMemo(() => {
+    if (state.searchError) return null;
+    if (state.showArchivedSkeleton) {
+      return <ArchivedTabSkeleton rowHeight={listMetrics.twoLineRow} />;
+    }
+    if (state.searchPending) return null;
+    return (
+      <Text style={styles.emptyText} testID="command-center-empty">
+        {state.emptyText}
+      </Text>
+    );
+  }, [
+    listMetrics.twoLineRow,
+    state.emptyText,
+    state.searchError,
+    state.searchPending,
+    state.showArchivedSkeleton,
+  ]);
+  const remoteSearchFooter = useMemo(
     () =>
-      state.searchError || state.fileSearchLoading || state.archivedListPending ? null : (
-        <Text style={styles.emptyText} testID="command-center-empty">
-          {state.emptyText}
+      state.remoteSearchFooterText ? (
+        <Text
+          style={styles.remoteSearchFooter}
+          accessibilityLiveRegion="polite"
+          testID="command-center-searching-footer"
+        >
+          {state.remoteSearchFooterText}
         </Text>
-      ),
-    [state.archivedListPending, state.emptyText, state.searchError, state.fileSearchLoading],
+      ) : null,
+    [state.remoteSearchFooterText],
   );
   const searchError = useMemo(
     () =>
@@ -1248,6 +1927,7 @@ export function CommandCenter() {
     keyExtractor,
     getItemLayout,
     ListEmptyComponent: empty,
+    ListFooterComponent: remoteSearchFooter,
     style: styles.results,
     testID: "command-center-results",
     keyboardShouldPersistTaps: KEYBOARD_SHOULD_PERSIST_TAPS,
@@ -1348,10 +2028,19 @@ export function CommandCenter() {
         onChangeQuery={state.setQuery}
         onSubmit={submit}
         onClose={state.close}
-        loading={state.fileSearchLoading}
+        loading={state.remoteSearchLoading}
+        loadingLabel={state.remoteSearchLoadingLabel}
       />
     ),
-    [inputRef, state.close, state.fileSearchLoading, state.query, state.setQuery, submit],
+    [
+      inputRef,
+      state.close,
+      state.query,
+      state.remoteSearchLoading,
+      state.remoteSearchLoadingLabel,
+      state.setQuery,
+      submit,
+    ],
   );
   const placeholder = state.activeSublist?.placeholder ?? t(TAB_PLACEHOLDER_KEYS[state.tab]);
 
@@ -1377,6 +2066,7 @@ export function CommandCenter() {
                     rows={state.rows}
                     renderRow={renderRow}
                     empty={empty}
+                    footer={remoteSearchFooter}
                     frame={frame}
                     onViewportLength={interaction.layout}
                     onTouchStart={interaction.beginManualScroll}
@@ -1415,7 +2105,8 @@ export function CommandCenter() {
                 query={state.query}
                 onChangeQuery={state.setQuery}
                 placeholder={placeholder}
-                loading={state.fileSearchLoading}
+                loading={state.remoteSearchLoading}
+                loadingLabel={state.remoteSearchLoadingLabel}
               />
               <View style={styles.tabBar}>{scopeBar}</View>
               {searchError}
@@ -1527,6 +2218,7 @@ function CommandCenterSearchHeader({
   onSubmit,
   placeholder,
   loading,
+  loadingLabel,
 }: {
   inputRef: React.RefObject<EditingTextInputHandle | null>;
   query: string;
@@ -1534,8 +2226,8 @@ function CommandCenterSearchHeader({
   onSubmit?: () => void;
   placeholder: string;
   loading: boolean;
+  loadingLabel: string;
 }) {
-  const { t } = useTranslation();
   return (
     <View style={styles.header} testID="command-center-header">
       <View style={styles.searchRow}>
@@ -1551,10 +2243,7 @@ function CommandCenterSearchHeader({
           autoCorrect={false}
           autoFocus
         />
-        <FileSearchLoadingIndicator
-          loading={loading}
-          label={t("shell.commandCenter.searchingFiles")}
-        />
+        <SearchLoadingIndicator loading={loading} label={loadingLabel} />
       </View>
     </View>
   );
@@ -1571,6 +2260,7 @@ function CommandCenterFullscreenField({
   onSubmit,
   onClose,
   loading,
+  loadingLabel,
 }: {
   inputRef: React.RefObject<EditingTextInputHandle | null>;
   query: string;
@@ -1578,11 +2268,11 @@ function CommandCenterFullscreenField({
   onSubmit: () => void;
   onClose: () => void;
   loading: boolean;
+  loadingLabel: string;
 }) {
   const { t } = useTranslation();
-  const loadingLabel = t("shell.commandCenter.searchingFiles");
   const loadingIndicator = useMemo(
-    () => <FileSearchLoadingIndicator loading={loading} label={loadingLabel} />,
+    () => <SearchLoadingIndicator loading={loading} label={loadingLabel} />,
     [loading, loadingLabel],
   );
   return (
@@ -1610,7 +2300,7 @@ function CommandCenterFullscreenField({
   );
 }
 
-function FileSearchLoadingIndicator({ loading, label }: { loading: boolean; label: string }) {
+function SearchLoadingIndicator({ loading, label }: { loading: boolean; label: string }) {
   return (
     <View style={styles.fileSearchStatus} testID="command-center-file-search-status">
       {loading ? (
@@ -1705,6 +2395,48 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.border,
   },
   row: { paddingHorizontal: theme.spacing[4], justifyContent: "center" },
+  pressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[3],
+  },
+  pressRowMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  unarchiveButton: {
+    flexShrink: 0,
+  },
+  skeletonText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  skeletonIcon: {
+    width: 16,
+    height: 16,
+    borderRadius: projectIconRadius(16),
+    backgroundColor: theme.colors.surface2,
+  },
+  skeletonTitle: {
+    height: 12,
+    marginVertical: 3,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.surface2,
+  },
+  skeletonSubtitle: {
+    height: 10,
+    marginVertical: 3,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.surface2,
+  },
+  skeletonButton: {
+    width: 84,
+    height: CONTROL_HEIGHTS.sm,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface2,
+    flexShrink: 0,
+  },
   hoveredRow: { backgroundColor: theme.colors.surfaceHover },
   activeRow: { backgroundColor: theme.colors.surfaceSelected },
   rowContent: {
@@ -1831,6 +2563,13 @@ const styles = StyleSheet.create((theme) => ({
     textAlign: "center",
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
+  },
+  remoteSearchFooter: {
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: COMMAND_CENTER_SECTION_GAP,
+    fontSize: theme.fontSize.sm,
+    lineHeight: COMMAND_CENTER_LINE_HEIGHT.sectionLabel,
+    color: theme.colors.foregroundMuted,
   },
   errorText: {
     paddingHorizontal: theme.spacing[4],

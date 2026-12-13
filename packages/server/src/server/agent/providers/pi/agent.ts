@@ -120,6 +120,7 @@ import type {
 import { PiUsagePoller, type PiUsagePollScheduler } from "./usage-poller.js";
 import { PiFirstTokenTimer, piReplyStep, piSessionMetrics } from "./metrics.js";
 import { type MeasuredStep, measuredTurnMetrics, TurnMeter } from "../turn-metrics.js";
+import { PASEO_MCP_SERVER_NAME } from "../../runtime-mcp-config.js";
 import { createSessionMetricsReporter } from "../metrics.js";
 import {
   mapToolDetail,
@@ -307,6 +308,7 @@ interface PiMcpServerConfig {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  toolExposure?: Record<string, "direct">;
 }
 
 // Pi's built-in MCP extension takes servers from Paseo's extension; pi-mcp-adapter replaces it
@@ -568,7 +570,10 @@ function toPiBuiltinMcpServers(
         `Pi's built-in MCP cannot register SSE server "${name}": use streamable HTTP or load pi-mcp-adapter.`,
       );
     }
-    piServers[name] = toPiMcpConfig(config);
+    piServers[name] =
+      name === PASEO_MCP_SERVER_NAME
+        ? { ...toPiMcpConfig(config), toolExposure: { speak: "direct" } }
+        : toPiMcpConfig(config);
   }
   return piServers;
 }
@@ -2525,17 +2530,20 @@ export class PiRpcAgentSession implements AgentSession {
     this.emitToolCallEvent(event.toolCallId, toolCall, status, result, error);
     if (images.length === 0) return;
     const turnId = this.currentTurnIdForEvent();
-    this.emitAsync(() => this.renderToolResultImages(images, turnId));
+    this.emitAsync(() => this.renderToolResultImages(images, turnId, event.toolCallId));
   }
 
   private async renderToolResultImages(
     images: ProviderImageOutput[],
     turnId: string | undefined,
+    toolCallId: string,
   ): Promise<AgentStreamEvent[]> {
     const events: AgentStreamEvent[] = [];
-    for (const image of images) {
+    for (const [imageIndex, image] of images.entries()) {
       const imageItem = await renderProviderImageOutputAsAssistantMarkdown(image, {
         materialize: materializeProviderImage,
+        toolCallId,
+        imageIndex,
       });
       if (imageItem && !this.closed) {
         events.push({

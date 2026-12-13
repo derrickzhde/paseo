@@ -753,10 +753,8 @@ function ControlledAgentControls({
             isModelLoading={isModelLoading}
             canSelectModel={canSelectModel}
             modelSelectorProviders={effectiveModelSelectorProviders}
-            openSelector={openSelector}
             displayThinking={thinking ? displayThinking : null}
             handleSheetModelSelect={handleSheetModelSelect}
-            handleSheetOpenChange={setOpenSelector}
             modeControl={modeControl}
             glyphs={layoutContextValue.glyphs}
             showLabels={presentation.showModelLabel}
@@ -796,14 +794,14 @@ interface AgentControlsContentProps {
   isModelLoading: boolean;
   canSelectModel: boolean;
   modelSelectorProviders: ProviderSelectorProvider[];
-  openSelector: string | null;
-  handleSheetOpenChange: (id: string | null) => void;
   modeControl?: AgentModeControlValue | null;
   glyphs: ToolbarGlyphs;
   modelSelectorServerId: string | null;
 }
 
 interface DesktopAgentControlsContentProps extends AgentControlsContentProps {
+  openSelector: string | null;
+  handleSheetOpenChange: (id: string | null) => void;
   handleDesktopModelSelect: (providerId: string, modelId: string) => void;
   handleToolbarOpenChange: (id: string | null) => void;
   presentation: ComposerControlPresentation;
@@ -981,10 +979,8 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     isModelLoading,
     canSelectModel,
     modelSelectorProviders,
-    openSelector,
     displayThinking,
     handleSheetModelSelect,
-    handleSheetOpenChange,
     modeControl,
     glyphs,
     showLabels,
@@ -1027,8 +1023,6 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       canSwitchProvider={canSwitchProvider}
       controls={sheetControls}
       pluginItems={pluginItems}
-      openControlId={openSelector}
-      onOpenControlIdChange={handleSheetOpenChange}
     />
   ) : null;
 }
