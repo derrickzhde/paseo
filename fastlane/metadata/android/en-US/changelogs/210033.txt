@@ -1,4 +1,5 @@
-- Fork release integrating upstream v0.21.2: Includes upstream v0.21.2. The fork 0.21.2 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
-- Switch API connections within a session: Save Claude Code and Codex API endpoints on the host, choose them as custom providers in the app or CLI, and switch between them between turns while the original Claude session or Codex thread continues.
+- Reopen closed tabs: Cmd/Ctrl+Shift+T reopens the last tab you closed, and closing an agent tab shows an Undo toast. New terminal moved to Ctrl+Shift+`.
+- Unarchive from any tab: Command Center now shows your latest archived workspaces under All and Workspaces, every archived row has an Unarchive button, and Cmd/Ctrl+Y opens Archived.
+- Smaller Android app: The Android app download is about 37 MB smaller.
 
 Full notes: https://paseo.sh/changelog

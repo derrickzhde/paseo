@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.21.3 - 2026-12-13
+## 0.21.4 - 2026-12-13
 
-- **集成上游 v0.21.2 的 Fork 版本：** 包含 [上游 v0.21.2](https://github.com/getpaseo/paseo/releases/tag/v0.21.2)。由于上游现在使用该版本号，fork 0.21.2 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.21.3 的 Fork 版本：** 包含 [上游 v0.21.3](https://github.com/getpaseo/paseo/releases/tag/v0.21.3)。由于上游现在使用该版本号，fork 0.21.3 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 - **会话内切换 API 连接：** 在主机上保存 Claude Code 和 Codex API 端点，在应用或 CLI 中把它们作为自定义提供方选择，并在轮次之间切换，原 Claude 会话或 Codex 线程继续进行。
 - **托管 API 用量来源：** 主机管理员可以在应用中或通过 `paseo usage source` 添加 Sub2API、Codex 兼容网关、OpenRouter 和 vm2api 用量来源。密钥保存在主机保管库中，每个用量 URL 在发送凭据前都需要批准；关联到 API 连接的来源会在用量报告中跟随 Agent 当前使用的连接。
 
@@ -10,6 +10,40 @@
 
 - **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **Claude 网关模型的思考级别：** API 密钥网关列出的、当前 Claude Code 版本不认识的模型，提供与手动配置模型相同的思考级别。
+
+## 0.21.3 - 2026-12-13
+
+- **重新打开已关闭的标签页**：Cmd/Ctrl+Shift+T 会重新打开你最近关闭的标签页，关闭 Agent 标签页时会显示 **撤销** 提示。**新建终端** 的快捷键改为 Ctrl+Shift+`。([#13152](https://github.com/getpaseo/paseo/pull/13152))
+- **在任意标签页取消归档**：命令中心的 **全部** 和 **工作区** 标签页现会显示最近归档的工作区，每个已归档的条目都有 **取消归档** 按钮，Cmd/Ctrl+Y 可打开 **已归档**。([#13176](https://github.com/getpaseo/paseo/pull/13176))
+- **更小的 Android 应用**：Android 应用的下载体积减小约 37 MB。([#13167](https://github.com/getpaseo/paseo/pull/13167)，贡献者：[@luoph](https://github.com/luoph), [@RRD-dev](https://github.com/RRD-dev))
+
+### 改进
+
+- 运行中的轮次以平铺的行显示，仅在轮次结束时折叠为摘要 ([#13166](https://github.com/getpaseo/paseo/pull/13166))
+- 命令中心显示已归档的工作区和 Agent 时，不再等待每个主机响应 ([#13165](https://github.com/getpaseo/paseo/pull/13165))
+- 新的 worktree 使用应用已有的 Provider 和模型目录时，不再重新下载该目录 ([#13159](https://github.com/getpaseo/paseo/pull/13159))
+
+### 变更
+
+- 未设置听写语言时，听写改由语音识别服务自动检测语言 ([#13122](https://github.com/getpaseo/paseo/pull/13122)，贡献者：[@fidelix](https://github.com/fidelix))
+
+### 插件
+
+- 修复 `useComposer()` 和 `useComposers({ agentId })` 对同一个 Composer 返回不同对象的问题 ([#13168](https://github.com/getpaseo/paseo/pull/13168))
+
+### 修复
+
+- 修复 Agent 工作时向上滚动后，已结束的轮次保持展开的问题 ([#13150](https://github.com/getpaseo/paseo/pull/13150))
+- 修复输入时命令中心的已归档结果在光标下移动的问题 ([#13151](https://github.com/getpaseo/paseo/pull/13151))
+- 修复每次按键时命令中心的高亮短暂消失的问题 ([#13145](https://github.com/getpaseo/paseo/pull/13145))
+- 修复子 Agent 弹出框打开时短暂显示原始模型 ID 的问题 ([#13155](https://github.com/getpaseo/paseo/pull/13155))
+- 修复桌面端在某张附加图片的文件丢失时无法发送消息的问题 ([#13115](https://github.com/getpaseo/paseo/pull/13115))
+- 修复在首次创建仍在进行时重新打开 **新建工作区**，会再创建一个工作区和 Agent 的问题 ([#13077](https://github.com/getpaseo/paseo/pull/13077)，贡献者：[@jasonhnd](https://github.com/jasonhnd))
+- 修复主 Agent 仍在等待子 Agent 时触发 **智能体已完成** 提醒的问题 ([#13128](https://github.com/getpaseo/paseo/pull/13128)，贡献者：[@TheUnlimited64](https://github.com/TheUnlimited64))
+- 修复语音模式下 Claude Code 和 Pi 超过 60 秒的语音回复被截断的问题 ([#13137](https://github.com/getpaseo/paseo/pull/13137))
+- 修复生成大图片时 Codex 轮次和对话历史因 "Maximum call stack size exceeded" 失败的问题 ([#13136](https://github.com/getpaseo/paseo/pull/13136)，贡献者：[@m8928](https://github.com/m8928))
+- 修复 Grok 的后台任务提醒及其他隐藏的 ACP 提示词显示为用户消息的问题 ([#9456](https://github.com/getpaseo/paseo/pull/9456)，贡献者：[@luoph](https://github.com/luoph), [@RRD-dev](https://github.com/RRD-dev))
+- 修复通过 `ssh://` 主机运行 `paseo terminal send-keys` 时报告按键已发送、但终端从未收到的问题 ([#13148](https://github.com/getpaseo/paseo/pull/13148))
 
 ## 0.21.2 - 2026-12-13
 

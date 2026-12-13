@@ -1,0 +1,4 @@
+- Fork release integrating upstream v0.21.3: Includes upstream v0.21.3. The fork 0.21.3 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
+- Switch API connections within a session: Save Claude Code and Codex API endpoints on the host, choose them as custom providers in the app or CLI, and switch between them between turns while the original Claude session or Codex thread continues.
+
+Full notes: https://paseo.sh/changelog

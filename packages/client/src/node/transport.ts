@@ -40,12 +40,24 @@ interface AttemptScope {
   defer(cleanup: () => void): void;
 }
 
+/** How long a closing connection waits for the peer's close frame before its cleanups run anyway. */
+const PEER_CLOSE_GRACE_MS = 2000;
+
 /**
  * A transport whose inner transport opens asynchronously. Handlers attach before
  * it exists; closing at any point runs the attempt's deferred cleanups once.
+ *
+ * With `drainOnClose`, closing an open connection keeps the cleanups until the peer answers the
+ * close frame. The peer answers only after it read every message sent before the close. A hop
+ * that buffers bytes outside the socket, such as an SSH process, would otherwise lose the
+ * messages still in it.
  */
 function deferredTransport(
-  { local, confidential }: { local: boolean; confidential?: () => boolean },
+  {
+    local,
+    confidential,
+    drainOnClose = false,
+  }: { local: boolean; confidential?: () => boolean; drainOnClose?: boolean },
   open: (
     scope: AttemptScope,
   ) => Promise<{ transport: DaemonTransport; describeError?: (error: unknown) => unknown } | null>,
@@ -58,17 +70,29 @@ function deferredTransport(
   let closed = false;
   let closeEvent: unknown;
   let transport: DaemonTransport | undefined;
+  let connected = false;
+  let peerClosed = false;
+  const peerCloseWaiters = new Set<() => void>();
   const runCleanups = () => {
     for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
+  };
+  const runCleanupsAfterPeerCloses = () => {
+    const timer = setTimeout(runCleanups, PEER_CLOSE_GRACE_MS);
+    peerCloseWaiters.add(() => {
+      clearTimeout(timer);
+      runCleanups();
+    });
   };
   const close = (code?: number, reason?: string) => {
     if (closed) return;
     closed = true;
+    const awaitPeerClose = drainOnClose && connected && !peerClosed;
     try {
       transport?.close(code, reason);
     } finally {
       try {
-        runCleanups();
+        if (awaitPeerClose) runCleanupsAfterPeerCloses();
+        else runCleanups();
       } finally {
         for (const handler of closes) handler(closeEvent);
       }
@@ -94,11 +118,14 @@ function deferredTransport(
       const { describeError = (error: unknown) => error } = opened;
       transport = opened.transport;
       transport.onOpen(() => {
+        connected = true;
         if (!closed) for (const handler of opens) handler();
       });
       transport.onClose((event) => {
         closeEvent = event;
+        peerClosed = true;
         close();
+        for (const waiter of peerCloseWaiters) waiter();
       });
       transport.onError((error) => {
         if (closed) return;
@@ -172,8 +199,9 @@ export function createHostTransportFactory(
   const confidential = () =>
     target.kind === "ssh" ||
     (target.offer ? securityFloor === "protected" : target.url.startsWith("wss:"));
+  const drainOnClose = target.kind === "ssh";
   return (attemptOptions) =>
-    deferredTransport({ local, confidential }, async (scope) => {
+    deferredTransport({ local, confidential, drainOnClose }, async (scope) => {
       let sshTunnel: SshTunnel | null = null;
       let socketTarget: Extract<HostTarget, { kind: "socket" }>;
       if (target.kind === "ssh") {
