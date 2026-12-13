@@ -27,6 +27,7 @@ export interface UsageSource {
   providers?: readonly string[];
   /** "manual" fetches only on an explicit refresh; absent means "automatic". */
   refresh?: "automatic" | "manual";
+  managed?: boolean;
   /** Per-source cache TTL for automatic fetches, in milliseconds; absent uses the registry default. */
   cacheTtlMs?: number;
   discover(scope: UsageScope): Promise<unknown>;
@@ -158,6 +159,7 @@ export interface ListUsageReportsOptions {
   reportIds?: string[];
   agentId?: string;
   expectedConnectionId?: string;
+  excludeManaged?: boolean;
   onReport?: (report: UsageReportEntry) => void;
 }
 
@@ -238,6 +240,7 @@ export class UsageSourceRegistry {
       id: sourceId,
       label: sourceLabel,
       refresh: "manual",
+      managed: true,
       discover: async (scope) => (scope.kind === "global" ? [account] : []),
       fetch: fetchReport,
     };
@@ -551,7 +554,7 @@ export class UsageSourceRegistry {
     return Promise.all(
       ids.flatMap((id) => {
         const known = reports.get(id);
-        if (!known) return [];
+        if (!known || (options.excludeManaged && known.source.managed)) return [];
         // Resolve each report's provider hint alongside its fetch so a slow provider probe
         // never blocks unrelated reports from fetching or streaming.
         return [

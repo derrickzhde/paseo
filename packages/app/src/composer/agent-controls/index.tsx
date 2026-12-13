@@ -57,7 +57,9 @@ import type {
 import type { AgentProviderDefinition } from "@getpaseo/protocol/provider-manifest";
 import {
   getAgentControlHintKey,
+  labelManagedConnectionEntry,
   resolveAgentModelSelection,
+  resolveManagedTriggerLabel,
   resolveProviderSnapshotEntry,
 } from "@/composer/agent-controls/utils";
 import { COMPACT_CONTENT_WIDTH, useIsCompactFormFactor } from "@/constants/layout";
@@ -144,6 +146,8 @@ interface ControlledAgentControlsProps {
   disabled?: boolean;
   isModelLoading?: boolean;
   modelSelectorProviders?: ProviderSelectorProvider[];
+  /** Compact model trigger text for an existing managed agent; null keeps the model label. */
+  triggerLabel?: string | null;
   agentProfiles?: AgentProfilePicker | null;
   onApplyAgentProfile?: (profileId: string) => void;
   onEditAgentProfiles?: () => void;
@@ -160,6 +164,7 @@ interface ControlledAgentControlsProps {
 }
 
 export interface DraftAgentControlsProps {
+  managedTrigger?: string | null;
   providerDefinitions: AgentProviderDefinition[];
   selectedProvider: AgentProvider | null;
   modeOptions: AgentMode[];
@@ -490,6 +495,7 @@ function ControlledAgentControls({
   modeControl,
   modelSelectorServerId = null,
   isCompactLayout,
+  triggerLabel = null,
 }: ControlledAgentControlsProps) {
   const { t } = useTranslation();
   const isCompactFormFactor = useIsCompactFormFactor();
@@ -702,6 +708,7 @@ function ControlledAgentControls({
       <View style={styles.container} onLayout={handleLayout} testID="agent-controls-toolbar">
         {!presentation.foldControls ? (
           <DesktopAgentControlsContent
+            triggerLabel={triggerLabel}
             provider={provider}
             selectedModelId={selectedModelId}
             thinkingItems={items.thinking}
@@ -760,6 +767,7 @@ function ControlledAgentControls({
             showLabels={presentation.showModelLabel}
             modelSelectorServerId={modelSelectorServerId}
             canSwitchProvider={Boolean(onSelectProviderAndModel)}
+            triggerLabel={triggerLabel}
           />
         )}
         {!isCompact ? (
@@ -800,6 +808,7 @@ interface AgentControlsContentProps {
 }
 
 interface DesktopAgentControlsContentProps extends AgentControlsContentProps {
+  triggerLabel: string | null;
   openSelector: string | null;
   handleSheetOpenChange: (id: string | null) => void;
   handleDesktopModelSelect: (providerId: string, modelId: string) => void;
@@ -868,6 +877,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
       {canSelectModel ? (
         <View style={styles.modelControl}>
           <CombinedModelSelector
+            triggerLabel={props.triggerLabel}
             providers={modelSelectorProviders}
             selectedProvider={provider}
             selectedModel={selectedModelId ?? ""}
@@ -953,6 +963,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
 
 interface SheetAgentControlsContentProps extends AgentControlsContentProps {
   showLabels: boolean;
+  triggerLabel: string | null;
   displayThinking: string | null;
   handleSheetModelSelect: (providerId: string, modelId: string) => void;
   canSwitchProvider: boolean;
@@ -986,6 +997,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     showLabels,
     modelSelectorServerId,
     canSwitchProvider,
+    triggerLabel,
   } = props;
 
   const sheetControls = useMemo<AgentSheetControls>(
@@ -1021,6 +1033,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       glyphs={glyphs}
       showLabels={showLabels}
       canSwitchProvider={canSwitchProvider}
+      triggerLabel={triggerLabel}
       controls={sheetControls}
       pluginItems={pluginItems}
     />
@@ -1193,7 +1206,6 @@ export const AgentControls = memo(function AgentControls({
   onDropdownClose,
   isCompactLayout,
 }: AgentControlsProps) {
-  const { preferences, updatePreferences } = useFormPreferences();
   const agent = useSessionStore(
     useShallow((state) => selectAgentControlsSlice(state, serverId, agentId)),
   );
@@ -1216,7 +1228,7 @@ export const AgentControls = memo(function AgentControls({
     isRefreshing: snapshotIsRefreshing,
     refresh: refreshSnapshot,
     refetchIfStale: refetchSnapshotIfStale,
-  } = useProvidersSnapshot(serverId, { cwd: agent?.cwd });
+  } = useProvidersSnapshot(serverId, { cwd: agent?.cwd, includeManaged: true });
 
   const stagedProvider = activeStagedSwitch ? activeStagedSwitch.provider : null;
   const effectiveProvider = stagedProvider ?? agent?.provider;
@@ -1246,14 +1258,23 @@ export const AgentControls = memo(function AgentControls({
     [snapshotEntries, agentProvider],
   );
   const supportsNativeSwitch = useHostFeature(serverId, "nativeConnectionSwitch");
+  // The confirmed connection and model, even while a switch is staged; the staged one shows in the banner.
+  const managedTriggerLabel = useMemo(
+    () => resolveManagedTriggerLabel({ liveEntry: liveSnapshotEntry, agent }),
+    [agent, liveSnapshotEntry],
+  );
+  const managed = managedTriggerLabel !== null;
+  const { preferences, updatePreferences } = useFormPreferences(managed);
   const agentModelSelectorProviders = useMemo(() => {
     if (supportsProviderSwitching && snapshotEntries && snapshotEntries.length > 0) {
       const engine = liveSnapshotEntry?.managedConnection?.provider;
-      const compatible = snapshotEntries.filter((entry) => {
-        if (entry.provider === agentProvider) return true;
-        if (!engine) return !entry.managedConnection;
-        return supportsNativeSwitch && entry.managedConnection?.provider === engine;
-      });
+      const compatible = snapshotEntries
+        .filter((entry) => {
+          if (entry.provider === agentProvider) return true;
+          if (!engine) return !entry.managedConnection;
+          return supportsNativeSwitch && entry.managedConnection?.provider === engine;
+        })
+        .map(labelManagedConnectionEntry);
       const selectable = buildSelectableProviderSelectorProviders(compatible, {
         selectedProvider: effectiveProvider ?? null,
       });
@@ -1344,8 +1365,9 @@ export const AgentControls = memo(function AgentControls({
   const modeProviderDefinitions = getModeProviderDefinitions(modeControl);
 
   const getStagedProvider = useCallback(() => stagedProviderRef.current, []);
-  const stagedDraftOptions = useDraftProviderOptions(
-    buildStagedDraftOptionsParams({
+  const stagedDraftOptions = useDraftProviderOptions({
+    transient: managed,
+    ...buildStagedDraftOptionsParams({
       serverId,
       agentCwd: agent?.cwd,
       activeStagedSwitch,
@@ -1353,7 +1375,7 @@ export const AgentControls = memo(function AgentControls({
       modelId: modelSelection.activeModelId,
       thinkingOptionId: modelSelection.selectedThinkingId,
     }),
-  );
+  });
 
   const applyLiveModel = useCallback(
     (modelId: string) => {
@@ -1748,6 +1770,7 @@ export const AgentControls = memo(function AgentControls({
           <ControlledAgentControls
             {...resolvedControlProps}
             modelSelectorProviders={agentModelSelectorProviders}
+            triggerLabel={managedTriggerLabel}
             modelOptions={modelOptions}
             onSelectModel={handleSelectModel}
             agentProfiles={agentProfiles}
@@ -1776,6 +1799,7 @@ export function DraftAgentControls({
   showToolbar,
   draftId,
   serverId,
+  managedTrigger,
   providerDefinitions,
   selectedProvider,
   modeOptions,
@@ -1966,6 +1990,7 @@ export function DraftAgentControls({
           <>
             {profileEditor.element}
             <ControlledAgentControls
+              triggerLabel={managedTrigger}
               provider={selectedProvider ?? ""}
               modelSelectorProviders={modelSelectorProviders}
               modelOptions={modelOptions}

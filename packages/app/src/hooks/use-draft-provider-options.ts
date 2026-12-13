@@ -27,6 +27,7 @@ export function useDraftProviderOptions(input: {
   modelId: string | null | undefined;
   thinkingOptionId: string | null | undefined;
   initialOptions?: ProviderOptions;
+  transient?: boolean;
 }) {
   const { t } = useTranslation();
   const {
@@ -45,7 +46,7 @@ export function useDraftProviderOptions(input: {
   const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
   const client = useHostRuntimeClient(serverId ?? "");
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
-  const { preferences, updatePreferences } = useFormPreferences();
+  const { preferences, updatePreferences } = useFormPreferences(input.transient);
   const normalizedCwd = cwd?.trim() || "";
   const persisted = preferences.providerPreferences?.[provider ?? ""]?.options;
 

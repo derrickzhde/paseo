@@ -261,10 +261,17 @@ export function useLiveAgentModeControl(
     compareAvailableModes,
   );
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
-  const { updatePreferences } = useFormPreferences();
   const toast = useToast();
-  const { entries: snapshotEntries } = useProvidersSnapshot(serverId, { cwd: slice?.cwd });
+  const { entries: snapshotEntries } = useProvidersSnapshot(serverId, {
+    cwd: slice?.cwd,
+    includeManaged: true,
+  });
 
+  const { updatePreferences } = useFormPreferences(
+    snapshotEntries?.some(
+      (entry) => entry.provider === slice?.provider && !!entry.managedConnection,
+    ),
+  );
   const providerDefinitions = useMemo<AgentProviderDefinition[]>(() => {
     if (!slice?.provider) return [];
     const definition = resolveProviderDefinition(slice.provider, snapshotEntries);

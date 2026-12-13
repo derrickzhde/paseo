@@ -2,6 +2,10 @@ import type { AgentModelDefinition, ProviderSnapshotEntry } from "@getpaseo/prot
 import { i18n } from "@/i18n/i18next";
 import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 import {
+  buildSelectorProvider,
+  resolveSelectedModelLabel,
+} from "@/provider-selection/provider-selection";
+import {
   FAST_MODE_FEATURE_ID,
   PLAN_MODE_FEATURE_ID,
   SPEED_FEATURE_ID,
@@ -39,6 +43,35 @@ export function normalizeModelId(modelId: string | null | undefined): string | n
 // A namespace segment has no spaces, so slashes inside a display name ("52/56") survive.
 export function shortModelLabel(label: string): string {
   return label.replace(/^(?:[^\s/]+\/)+(?=\S)/, "");
+}
+
+/**
+ * The confirmed connection and model of an existing managed agent, e.g. "Work · Sonnet". Null for
+ * ordinary agents, which keep the plain model label.
+ */
+export function resolveManagedTriggerLabel(input: {
+  liveEntry: ProviderSnapshotEntry | null | undefined;
+  agent: { provider?: string | null; runtimeModelId?: string | null; model?: string | null } | null;
+}): string | null {
+  const { liveEntry, agent } = input;
+  const provider = agent?.provider;
+  if (!liveEntry?.managedConnection || !provider) return null;
+  const modelLabel = resolveSelectedModelLabel({
+    providers: [buildSelectorProvider(liveEntry)],
+    selectedProvider: provider,
+    selectedModel: agent?.runtimeModelId ?? agent?.model ?? "",
+    isLoading: false,
+  });
+  return `${liveEntry.label ?? provider} · ${shortModelLabel(modelLabel)}`;
+}
+
+/** Managed connection names can repeat across endpoints, so the picker adds the ID and origin. */
+export function labelManagedConnectionEntry(entry: ProviderSnapshotEntry): ProviderSnapshotEntry {
+  if (!entry.managedConnection) return entry;
+  return {
+    ...entry,
+    label: `${entry.label ?? entry.provider} (${entry.provider}) · ${entry.managedConnection.origin}`,
+  };
 }
 
 export function getFeatureHighlightColor(featureId: string): FeatureHighlightColor {

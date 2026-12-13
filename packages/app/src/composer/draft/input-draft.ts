@@ -291,6 +291,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     retainLegacyUltracode,
     applyProfile: applyProfileOptions,
   } = useDraftProviderOptions({
+    transient: formState.managedConnection,
     serverId: formState.selectedServerId,
     provider: formState.selectedProvider,
     getProvider: formState.getSelectedProvider,

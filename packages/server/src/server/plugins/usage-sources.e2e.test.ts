@@ -231,7 +231,22 @@ test("managed API usage accounts are authorized, private, manual and persistent 
     }
     expect(calls).toEqual(["/redirect/v1/usage", "/unknown/v1/usage"]);
     const other = { ...add, label: "Work", apiKey: "fixture-second" };
-    await Promise.all([client.manageUsageSources(add), client.manageUsageSources(other)]);
+    const [first, second] = await Promise.all([
+      client.manageUsageSources(add),
+      client.manageUsageSources(other),
+    ]);
+    expect(first.addedSourceId).toBe(first.sources.find((s) => s.label === "Personal")?.id);
+    expect(second.addedSourceId).toBe(second.sources.find((s) => s.label === "Work")?.id);
+    expect(first.addedSourceId).not.toBe(second.addedSourceId);
+    expect(client.getLastServerInfoMessage()?.features?.separateManagedUsage).toBe(true);
+    const pushed: string[] = [];
+    const native = await client.listUsageReports(
+      { excludeManaged: true, forceRefresh: true },
+      (entry) => pushed.push(entry.id),
+    );
+    expect(native.reports).toEqual([]);
+    expect(pushed).toEqual([]);
+    expect(calls).toHaveLength(4);
     const result = await client.manageUsageSources({ kind: "list" });
     expect(result.sources).toHaveLength(2);
     const { reports } = await client.listUsageReports();

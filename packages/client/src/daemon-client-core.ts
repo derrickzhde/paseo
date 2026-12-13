@@ -7407,6 +7407,7 @@ export class DaemonClientCore {
     options: {
       agentId?: string;
       expectedConnectionId?: string;
+      excludeManaged?: boolean;
       requestId?: string;
       forceRefresh?: boolean;
       reportIds?: string[];
@@ -7491,6 +7492,7 @@ export class DaemonClientCore {
           type: "usage.list_reports.request",
           requestId,
           expectedConnectionId: options.expectedConnectionId,
+          excludeManaged: options.excludeManaged,
           forceRefresh: options.forceRefresh,
           reportIds: options.reportIds,
           agentId: options.agentId,

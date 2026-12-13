@@ -57,7 +57,7 @@ export function useAgentFactsLine(serverId: string, agentId: string): string | n
         : null;
     }),
   );
-  const { entries } = useProvidersSnapshot(serverId, { cwd: agent?.cwd });
+  const { entries } = useProvidersSnapshot(serverId, { cwd: agent?.cwd, includeManaged: true });
   const models = entries?.find((entry) => entry.provider === agent?.provider)?.models ?? null;
   return agent ? buildAgentFactsLine({ ...agent, models }) : null;
 }

@@ -2,6 +2,8 @@ import { rmSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ProviderSnapshotManager } from "./provider-snapshot-manager.js";
+import { createTestLogger } from "../../test-utils/test-logger.js";
 import { ProviderConnections } from "./provider-connections.js";
 
 const create = {
@@ -29,6 +31,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("managed API connections", () => {
+  it("does not activate a disabled direct provider or offer a local login for a managed target", async () => {
+    const { store } = await setup();
+    await store.manage({ ...create, models: ["sonnet"] });
+    const manager = new ProviderSnapshotManager({
+      logger: createTestLogger(),
+      connections: store,
+      providerOverrides: { claude: { enabled: false } },
+    });
+    try {
+      expect(manager.listProviderEnvironments().some((entry) => entry.label === create.label)).toBe(
+        false,
+      );
+      expect((await manager.resolveTargetUsageScope({ provider: create.id })) === null).toBe(true);
+      expect((await manager.resolveUsageLaunch(create.id)) === undefined).toBe(true);
+      expect(await manager.isProviderActiveForUsage("claude", { forceRefresh: true })).toBe(false);
+    } finally {
+      await manager.shutdown();
+    }
+  });
+
   it("keeps credentials encrypted through reload, rotation and stale edits", async () => {
     const { home, file, store } = await setup();
     const result = await store.manage({ ...create, models: [] });

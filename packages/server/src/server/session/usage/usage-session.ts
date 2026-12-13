@@ -53,6 +53,7 @@ export class UsageSession {
         reportIds: msg.reportIds,
         agentId: msg.agentId,
         expectedConnectionId: msg.expectedConnectionId,
+        excludeManaged: msg.excludeManaged,
         onReport: (report) =>
           this.options.emit({
             type: "usage.list_reports.update",

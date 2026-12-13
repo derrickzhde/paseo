@@ -1,5 +1,6 @@
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { UserComposerAttachment } from "@/attachments/types";
+import { resolveManagedTriggerLabel } from "@/composer/agent-controls/utils";
 import type { DraftAgentControlsProps } from "@/composer/agent-controls";
 import type { UseAgentFormStateResult } from "@/hooks/use-agent-form-state";
 
@@ -44,6 +45,14 @@ export function buildDraftAgentControls(input: {
   } = input;
   return {
     providerDefinitions: formState.providerDefinitions,
+    managedTrigger: formState.managedConnection
+      ? resolveManagedTriggerLabel({
+          liveEntry: formState.allProviderEntries?.find(
+            (entry) => entry.provider === formState.selectedProvider,
+          ),
+          agent: { provider: formState.selectedProvider, model: input.effectiveModelId },
+        })
+      : undefined,
     selectedProvider: formState.selectedProvider,
     modeOptions: formState.modeOptions,
     selectedMode: formState.selectedMode,

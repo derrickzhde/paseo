@@ -57,6 +57,7 @@ interface UseProvidersSnapshotResult {
 }
 
 interface UseProvidersSnapshotOptions {
+  includeManaged?: boolean;
   enabled?: boolean;
   cwd?: string | null;
 }
@@ -129,8 +130,14 @@ export function useProvidersSnapshot(
     [queryClient, queryKey, snapshotQuery.data?.entries],
   );
 
+  // Saved keys never join the ordinary provider catalog, even on a shared host.
+  const raw = snapshotQuery.data?.entries;
+  const entries = useMemo(
+    () => (options.includeManaged ? raw : raw?.filter((entry) => !entry.managedConnection)),
+    [raw, options.includeManaged],
+  );
   return {
-    entries: snapshotQuery.data?.entries ?? undefined,
+    entries,
     isLoading: snapshotQuery.isLoading,
     isFetching: snapshotQuery.isFetching,
     isRefreshing,

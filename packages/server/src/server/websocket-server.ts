@@ -2546,6 +2546,7 @@ export class VoiceAssistantWebSocketServer {
         usageSources: true,
         managedUsageSources,
         vm2apiUsage: managedUsageSources,
+        separateManagedUsage: true,
         usageConnectionLinks:
           !!this.pluginRuntime?.managedUsageSources &&
           this.providerSnapshotManager.supportsProviderConnections,

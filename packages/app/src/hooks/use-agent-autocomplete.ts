@@ -451,6 +451,7 @@ function useCommandSourceNames(input: {
   const provider = input.draftConfig?.provider ?? agentProvider;
   // Only a loading or error row names the provider; only plugin rows need plugin names.
   const { entries: providerEntries } = useProvidersSnapshot(input.serverId, {
+    includeManaged: true,
     cwd: input.cwd,
     enabled: input.isCommandMenuOpen && input.commandsState !== "ready",
   });

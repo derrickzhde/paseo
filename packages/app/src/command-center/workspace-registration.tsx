@@ -29,6 +29,10 @@ import { getIsElectron } from "@/constants/platform";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
 import { useGitActionRunner, useGitActions } from "@/git/use-actions";
+import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { openConnectionDraft } from "@/provider-settings/internal/connection-draft";
+import { useSessionStore } from "@/stores/session-store";
+import type { CommandCenterContribution } from "./contributions";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { useToast } from "@/contexts/toast-context";
 import { useHostFeature } from "@/runtime/host-features";
@@ -178,6 +182,50 @@ function useWorkspaceFileSearchAction(
   });
 }
 
+function useConnectionActions(
+  serverId: string | null,
+  workspaceId: string | null,
+  cwd: string | null,
+) {
+  const { t } = useTranslation();
+  const canLaunch = useSessionStore(
+    (state) =>
+      serverId && state.sessions[serverId]?.serverInfo?.permissions?.includes("workspace.write"),
+  );
+  // Observe the host catalog already loaded by the app. Opening Command Center makes no probe.
+  const { entries } = useProvidersSnapshot(serverId, { includeManaged: true, enabled: false });
+  const actions = useMemo<CommandCenterContribution[]>(() => {
+    if (!canLaunch || !serverId || !workspaceId || !cwd) return [];
+    return (entries ?? []).flatMap((entry) => {
+      if (!entry.enabled || !entry.managedConnection) return [];
+      const id = entry.provider;
+      const title = t("settings.providerConnections.use", { name: entry.label || id });
+      return [
+        {
+          id: "use-api-connection:" + id,
+          group: "actions",
+          groupRank: 0,
+          rank: 2,
+          keywords: ["use api connection", id, entry.managedConnection.provider],
+          visibility: "query",
+          run: () => openConnectionDraft(serverId, workspaceId, cwd, id, null),
+          presentation: {
+            kind: "action",
+            title: title + " · " + id + " · " + entry.managedConnection.origin,
+            sectionTitle: t("shell.commandCenter.actions"),
+            icon: WORKSPACE_COMMAND_CENTER_ICONS.newAgent,
+          },
+        },
+      ];
+    });
+  }, [canLaunch, cwd, entries, serverId, t, workspaceId]);
+  useCommandCenterActions({
+    sourceId: "workspace-connections",
+    enabled: actions.length > 0,
+    actions,
+  });
+}
+
 export function useWorkspaceCommandCenterActions(): void {
   const actionRegistry = useCommandCenterActionRunner();
   const bindings = useKeybindings();
@@ -253,6 +301,7 @@ export function useWorkspaceCommandCenterActions(): void {
   );
   const searchFilesKeys = useMemo(() => shortcutKeys("paseo/command-center.files"), [shortcutKeys]);
   useWorkspaceFileSearchAction(serverId, workspaceId, searchFilesKeys);
+  useConnectionActions(serverId, workspaceId, cwd);
 
   const actions = useMemo(
     () =>

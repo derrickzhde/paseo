@@ -48,11 +48,11 @@ For OpenRouter, set `OPENROUTER_API_KEY` in the daemon’s environment to show w
 
 ### Add a usage API account
 
-A host administrator can add a gateway account without a plugin under **Usage → Settings → API sources**. Turn on **Check usage**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see.
+Open **Settings → Hosts → your host → Providers → Add provider → API connections**. Select a connection, then **Usage account**. Link a saved account, choose **Add usage account** or skip setup. Administrators can also manage shared accounts under **API connections → Usage accounts**.
 
-Under **Usage → Settings → Connection links**, choose one saved usage source for each managed API connection. Several connections can share a source. Paseo keeps the usage key separate from the agent key. Linking makes no gateway request.
+To add an account, enable **Check usage** for the host. Choose a template and enter the usage base URL and a separate bearer key. Check the exact destination before authorizing the first request and manual refreshes. Other devices can see the account label. **Save and link** checks the report and associates the account with this connection. Several connections can share one account. Linking an existing account makes no gateway request.
 
-For a managed agent, the context details, sidebar and Usage panel on the same host follow its active connection. A queued switch takes effect when the agent changes connections. An unlinked connection shows its ID and a message. Host settings and `paseo usage ls` still list all accounts.
+Agent details, the sidebar and Usage on the same host show the confirmed connection. A queued switch keeps the current report until the switch completes. If the connection has no account, an administrator can link one directly from Usage. Direct-login views exclude managed accounts. Use `paseo usage ls` for the full host list.
 
 | Template                 | Example base URL                      | GET route                 | Reported values                                                                                                                                                                            |
 | ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

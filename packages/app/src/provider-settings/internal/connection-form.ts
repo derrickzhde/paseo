@@ -43,6 +43,18 @@ export function connectionErrorKey(cause: unknown) {
   }
 }
 
+export function suggestConnectionId(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!slug) return "";
+  return (/^[a-z]/.test(slug) ? slug : `api-${slug}`).slice(0, 63);
+}
+
 export function parseConnectionModels(value: string): string[] {
   return [
     ...new Set(
