@@ -51,6 +51,7 @@ export interface UseAgentFormStateOptions {
 
 export interface UseAgentFormStateResult {
   selectedServerId: string | null;
+  managedConnection: boolean;
   selectedProvider: AgentProvider | null;
   /** The provider as it is now, which a render may not have reached yet. */
   getSelectedProvider: () => AgentProvider | null;
@@ -158,7 +159,36 @@ async function persistProviderPreferences(input: {
 export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFormStateResult {
   const { serverId, initialValues, workingDir, isVisible = true, isCreateFlow = true } = options;
 
-  const { preferences, isLoading: isPreferencesLoading, updatePreferences } = useFormPreferences();
+  const {
+    entries: allEntries,
+    isLoading: snapshotIsLoading,
+    isRefreshing: snapshotIsRefreshing,
+    error: snapshotError,
+    refresh: refreshSnapshot,
+    refetchIfStale: refetchSnapshotIfStale,
+  } = useProvidersSnapshot(serverId, { cwd: workingDir, includeManaged: true });
+
+  const managedId = allEntries?.find(
+    (entry) => entry.managedConnection && entry.provider === initialValues?.provider,
+  )?.provider;
+  const {
+    preferences: saved,
+    isLoading: isPreferencesLoading,
+    updatePreferences,
+  } = useFormPreferences(!!managedId);
+  const snapshotEntries = useMemo(
+    () =>
+      allEntries?.filter((entry) =>
+        managedId ? entry.provider === managedId : !entry.managedConnection,
+      ),
+    [allEntries, managedId],
+  );
+  const preferences = useMemo(() => {
+    // Ignore a last-used alias saved by an older app without rewriting shared preferences.
+    if (allEntries?.some((entry) => entry.managedConnection && entry.provider === saved.provider))
+      return { ...saved, provider: undefined };
+    return saved;
+  }, [saved, allEntries]);
   const preferenceOverlayRef = useRef(new OptimisticFormPreferences(preferences));
 
   useEffect(() => {
@@ -191,15 +221,6 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     formStore.getState,
   );
   const dispatch = formStore.dispatch;
-
-  const {
-    entries: snapshotEntries,
-    isLoading: snapshotIsLoading,
-    isRefreshing: snapshotIsRefreshing,
-    error: snapshotError,
-    refresh: refreshSnapshot,
-    refetchIfStale: refetchSnapshotIfStale,
-  } = useProvidersSnapshot(serverId, { cwd: workingDir });
 
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
 
@@ -492,6 +513,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   return useMemo(
     () => ({
       selectedServerId: serverId,
+      managedConnection: !!managedId,
       selectedProvider: formState.provider,
       getSelectedProvider,
       selectedMode: formState.modeId,
@@ -524,6 +546,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       persistFormPreferences,
     }),
     [
+      managedId,
       serverId,
       getSelectedProvider,
       formState.provider,

@@ -16,7 +16,7 @@ import { setUsageHost } from "./preferences";
 import { useUsageHosts } from "./queries";
 
 /** The active workspace's host; off a workspace route, the last workspace visited. */
-function useActiveServerId(): string | null {
+export function useActiveServerId(): string | null {
   const active = useActiveWorkspaceSelection();
   const last = useLastWorkspaceSelection();
   return active?.serverId ?? last?.serverId ?? null;

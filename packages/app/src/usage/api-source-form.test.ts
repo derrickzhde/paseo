@@ -1,11 +1,37 @@
 import { describe, expect, it } from "vitest";
+import type { ManagedUsageSource, ProviderConnection } from "@getpaseo/protocol/messages";
 import {
   apiSourceErrorCode,
   apiSourceEndpoint,
+  connectionNames,
+  initialApiSourceDraft,
+  linkedConnections,
   updateApiSourceDraft,
   validateApiSourceDraft,
   type ApiSourceDraft,
 } from "./api-source-form";
+
+function connection(id: string, label: string): ProviderConnection {
+  return {
+    id,
+    label,
+    provider: "codex",
+    baseUrl: "https://api.example",
+    auth: "api-key",
+    models: [],
+    enabled: true,
+    hasApiKey: true,
+    revision: "1",
+  };
+}
+
+const source: ManagedUsageSource = {
+  id: "src-1",
+  label: "Team",
+  template: "sub2api",
+  connectionIds: ["conn-a"],
+  endpoint: "https://usage.example/v1/usage",
+};
 
 const draft: ApiSourceDraft = {
   template: "sub2api",
@@ -72,6 +98,9 @@ describe("API source form", () => {
 
   it("keeps authorization for label edits and for re-authorizing the same endpoint", () => {
     expect(updateApiSourceDraft(draft, { label: "Team" }).authorized).toBe(true);
+    expect(
+      updateApiSourceDraft({ ...draft, allowPrivateFile: true }, { baseUrl: draft.baseUrl + "/" }),
+    ).toMatchObject({ authorized: false, allowPrivateFile: false });
     const unauthorized = updateApiSourceDraft(draft, { authorized: false });
     expect(updateApiSourceDraft(unauthorized, { authorized: true }).authorized).toBe(true);
   });
@@ -85,6 +114,28 @@ describe("API source form", () => {
     expect(validateApiSourceDraft({ ...draft, allowPrivateFile: true }, "private-file")).toEqual(
       {},
     );
+  });
+
+  it("prefills the connection base URL on vm2api quota, or sub2api without vm2api", () => {
+    expect(initialApiSourceDraft("https://api.example", true)).toMatchObject({
+      template: "vm2api",
+      vm2apiMode: "quota",
+      baseUrl: "https://api.example",
+      apiKey: "",
+      authorized: false,
+    });
+    expect(initialApiSourceDraft(null, false)).toMatchObject({
+      template: "sub2api",
+      vm2apiMode: undefined,
+      baseUrl: "",
+    });
+  });
+
+  it("matches linked connections by ID and names a duplicate label with its ID", () => {
+    const connections = [connection("conn-a", "Work"), connection("conn-b", "Work")];
+    expect(linkedConnections(source, connections).map((entry) => entry.id)).toEqual(["conn-a"]);
+    expect(connectionNames(connections)).toEqual(["Work (conn-a)", "Work (conn-b)"]);
+    expect(connectionNames([connection("conn-c", "Home")])).toEqual(["Home"]);
   });
 
   it("maps only known daemon codes and treats everything else as generic", () => {

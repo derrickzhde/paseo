@@ -663,7 +663,8 @@ export class ProviderSnapshotManager {
 
   async resolveUsageLaunch(provider: string) {
     const definition = this.generation.definitions[provider];
-    if (!definition?.enabled) return undefined;
+    if (!definition?.enabled || definition.configuration?.runtimeSettings?.connection)
+      return undefined;
     return this.ensureClient(provider, definition).resolveUsageLaunch?.();
   }
 
@@ -671,7 +672,8 @@ export class ProviderSnapshotManager {
     let cached = this.targetUsageScopes.get(target.provider);
     if (!cached || Date.now() - cached.at >= 60_000) {
       const definition = this.generation.definitions[target.provider];
-      if (!definition?.enabled) return null;
+      if (!definition?.enabled || definition.configuration?.runtimeSettings?.connection)
+        return null;
       const runtimeSettings = definition.configuration?.runtimeSettings;
       const env = createProviderEnv({ baseEnv: process.env, runtimeSettings });
       const scope = this.resolveUsageLaunch(target.provider).then((launch) => ({
@@ -705,6 +707,7 @@ export class ProviderSnapshotManager {
         (candidate): candidate is { id: AgentProvider; definition: ProviderDefinition } =>
           candidate.definition !== undefined &&
           candidate.definition.enabled &&
+          !candidate.definition.configuration?.runtimeSettings?.connection &&
           (candidate.id === provider || candidate.definition.derivedFromProviderId === provider),
       );
     if (matching.length === 0) return false;

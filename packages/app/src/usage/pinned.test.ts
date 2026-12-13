@@ -140,13 +140,16 @@ describe("resolveUsageSidebarItem", () => {
 });
 
 describe("active managed connection summary", () => {
-  it("uses the current report even if another account is pinned or the host card is hidden", () => {
+  it("respects hidden cards and resolves the current report when another account is pinned", () => {
     const saved = {
       ...DEFAULT_USAGE_PREFERENCES,
       pins: [{ sourceId: "old", windowId: "weekly" }],
       cardVisibility: { [claude.id]: false },
     };
-    expect(resolveConnectionSummary(claude, saved)).toMatchObject([{ key: claude.id }]);
+    expect(resolveConnectionSummary(claude, saved)).toEqual([]);
+    expect(resolveConnectionSummary(claude, { ...saved, cardVisibility: {} })).toMatchObject([
+      { key: claude.id },
+    ]);
     expect(resolveConnectionSummary(undefined, saved)).toEqual([]);
     expect(resolveConnectionSummary(claude, { ...saved, pins: [] })).toEqual([]);
     expect(resolvePinnedUsage([claude], saved)).toEqual([]);

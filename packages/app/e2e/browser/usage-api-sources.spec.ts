@@ -4,19 +4,14 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Page } from "@playwright/test";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { expect, test as baseTest } from "../support/fixtures";
-import { gotoAppShell } from "../support/helpers/app";
-import { seedSidebarFooterPreferences } from "../support/helpers/sidebar-nav-settings";
-import {
-  openCompactSidebar,
-  openUsageFromItem,
-  openUsageOptions,
-  closeUsageOptions,
-  usageModal,
-} from "../support/helpers/usage-sidebar-item";
+import { gotoAppShell, openSettings } from "../support/helpers/app";
+import { openSettingsHost, expectHostProvidersCard } from "../support/helpers/settings";
+import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
+import { parseWsJsonFrame } from "../support/helpers/ws-frames";
+import { getServerId } from "../support/helpers/server-id";
 
 const test = baseTest.extend({
   e2eDaemonEnvironment: [
@@ -39,53 +34,6 @@ const test = baseTest.extend({
   ],
 });
 
-async function checkConnectionLinks(
-  page: Page,
-  account: string,
-  baseUrl: string,
-  width: number,
-  screenshotPath: string,
-) {
-  const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "usage-links" });
-  const id = "usage-test-" + width;
-  try {
-    const { connections } = await client.manageProviderConnections({
-      kind: "create",
-      provider: "codex",
-      id,
-      label: `Test ${width}`,
-      baseUrl,
-      auth: "bearer",
-      apiKey: "fixture-launch-only",
-      models: ["gpt-5.4"],
-    });
-    const state = await client.manageUsageSources({ kind: "list" });
-    const source = state.sources.find((item) => item.label === account)!;
-    await openUsageOptions(page);
-    await page.getByTestId("usage-options-connection-links").click();
-    const row = page.getByTestId(`usage-link-connection-${id}`);
-    await expect(row).toContainText("No usage source linked");
-    await row.click();
-    await expect(page.getByTestId(`usage-link-source-${source.id}`)).toBeVisible();
-    await page.screenshot({ path: screenshotPath });
-    await page.getByTestId(`usage-link-source-${source.id}`).click();
-    await expect(row).toContainText(account);
-    expect(
-      (await client.manageUsageSources({ kind: "list" })).sources.find(
-        (item) => item.id === source.id,
-      )?.connectionIds,
-    ).toEqual([id]);
-    await row.click();
-    await page.getByTestId("usage-link-unlink").click();
-    await expect(row).toContainText("No usage source linked");
-    await closeUsageOptions(page);
-    const connection = connections.find((item) => item.id === id)!;
-    await client.manageProviderConnections({ kind: "remove", id, revision: connection.revision });
-  } finally {
-    await client.close();
-  }
-}
-
 for (const { width, mode } of [
   { width: 1280, mode: "sub2api" },
   { width: 390, mode: "sub2api" },
@@ -102,7 +50,7 @@ for (const { width, mode } of [
     const server = createServer((req, res) => {
       calls.push(req.url ?? "");
       res.writeHead(200, { "Content-Type": "application/json" });
-      if (req.url === "/first/v1/usage") {
+      if (req.url?.startsWith("/first/")) {
         res.end(JSON.stringify({ error: req.headers.authorization }));
         return;
       }
@@ -153,25 +101,75 @@ for (const { width, mode } of [
     if (!address || typeof address === "string") throw new Error("Missing test server address");
     const base = `http://127.0.0.1:${address.port}`;
     const account = `Gateway ${mode} ${width}`;
+    const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "usage-links" });
+    const id = "test-" + mode + "-" + width;
+    const back = () => page.getByTestId("sheet-header-back").last().click();
     try {
+      await client.manageProviderConnections({
+        kind: "create",
+        provider: "codex",
+        id,
+        label: `Work ${width}`,
+        baseUrl: base,
+        auth: "bearer",
+        apiKey: "fixture-launch-only",
+        models: ["gpt-5.4"],
+      });
+      // Fail only the first link. The successful Add must never be replayed by Retry.
+      const exerciseRetry = mode === "quota" && width === 1280;
+      if (exerciseRetry) {
+        let failed = false;
+        await page.routeWebSocket(daemonWsRoutePattern(), (socket) => {
+          const host = socket.connectToServer();
+          socket.onMessage((frame) => {
+            const envelope = parseWsJsonFrame(frame) as {
+              type?: string;
+              message?: { type?: string; requestId?: string; action?: { kind?: string } };
+            } | null;
+            const request = envelope?.message;
+            if (
+              !failed &&
+              envelope?.type === "session" &&
+              request?.type === "usage.sources.manage.request" &&
+              request.action?.kind === "link"
+            ) {
+              failed = true;
+              socket.send(
+                JSON.stringify({
+                  type: "session",
+                  message: {
+                    type: "usage.sources.manage.response",
+                    payload: { requestId: request.requestId, error: "storage", result: null },
+                  },
+                }),
+              );
+            } else host.send(frame);
+          });
+        });
+      }
+      await gotoAppShell(page);
+      await openSettings(page);
+      await openSettingsHost(page, getServerId());
+      await expectHostProvidersCard(page, getServerId());
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({
         reducedMotion: "reduce",
         colorScheme: width === 390 ? "dark" : "light",
       });
-      await seedSidebarFooterPreferences(page, [{ key: "usage", visible: true }]);
-      await gotoAppShell(page);
-      if (width === 390) await openCompactSidebar(page);
-      await openUsageFromItem(page);
-      const manage = async () => {
-        await openUsageOptions(page);
-        await page.getByTestId("usage-options-api-sources").click();
-      };
-      await manage();
+      await page.getByTestId("provider-list-add-row").click();
+      await page.getByTestId("provider-connections-open").click();
+      await page.getByTestId(`provider-connection-${id}`).click();
+      const usage = page.getByTestId("provider-connection-usage");
+      await usage.click();
+      await page.getByTestId("usage-account-add").click();
       const url = page.getByTestId("usage-api-source-base-url");
       const key = page.getByTestId("usage-api-source-key");
       const save = page.getByTestId("usage-api-source-save");
       const authorize = page.getByTestId("usage-api-source-authorize");
+      await expect(url).toHaveValue(base);
+      await expect(key).toHaveValue("");
+      await expect(authorize).toContainText(base + "/v1/me/quota");
+      if (mode === "sub2api") await page.getByText("Sub2API", { exact: true }).last().click();
       await page.getByTestId("usage-api-source-label").fill(account);
       await url.fill(base + "/first");
       await expect(key).toHaveAttribute("type", "password");
@@ -186,8 +184,10 @@ for (const { width, mode } of [
       await expect(problem).not.toContainText("fixture-example-only");
       await url.fill(base + "/team");
       await expect(save).toBeDisabled();
-      await expect(authorize).toContainText(base + "/team/v1/usage");
-      expect(calls).toEqual(["/first/v1/usage"]);
+      await expect(authorize).toContainText(
+        base + (mode === "sub2api" ? "/team/v1/usage" : "/team/v1/me/quota"),
+      );
+      expect(calls).toEqual([mode === "sub2api" ? "/first/v1/usage" : "/first/v1/me/quota"]);
       if (mode !== "sub2api") {
         await page.getByTestId("usage-api-source-vm2api").click();
         await expect(authorize).toContainText(base + "/team/v1/me/quota");
@@ -213,12 +213,17 @@ for (const { width, mode } of [
       await expect(save).toBeEnabled();
       await page.screenshot({ path: testInfo.outputPath("authorize.png") });
       await save.click();
-      await expect(key).toHaveValue("");
-      await expect(page.getByText(account, { exact: true }).first()).toBeAttached();
-      await closeUsageOptions(page);
-      const card = usageModal(page)
-        .locator('[data-testid^="usage-report-managed."]')
-        .filter({ hasText: account });
+      await expect(key).toHaveCount(0);
+      if (exerciseRetry) {
+        await expect(page.getByTestId("usage-api-source-error")).toContainText("saved account");
+        await page.getByTestId("usage-account-retry-link").click();
+      }
+      await expect(usage).toContainText(account);
+      const state = await client.manageUsageSources({ kind: "list" });
+      const source = state.sources.find((s) => s.label === account)!;
+      expect(source.connectionIds).toEqual([id]);
+      await page.getByTestId("provider-connection-report").click();
+      const card = page.getByTestId(`usage-report-managed.${source.id}:account`);
       await expect(card).toBeVisible();
       await expect(card).toContainText("30%");
       await expect(card).toContainText("40%");
@@ -236,20 +241,36 @@ for (const { width, mode } of [
       }
       await page.screenshot({ path: testInfo.outputPath("report.png") });
       const route = mode === "quota" ? "/team/v1/me/quota" : "/team/v1/usage";
-      expect(calls).toEqual(["/first/v1/usage", route]);
+      expect(calls).toEqual([mode === "sub2api" ? "/first/v1/usage" : "/first/v1/me/quota", route]);
       await card.getByTestId("usage-refresh").click();
       await expect(card).toContainText("60%");
-      if (mode === "quota")
-        await checkConnectionLinks(page, account, base, width, testInfo.outputPath("links.png"));
-      await manage();
-      await expect(key).toHaveValue("");
-      page.once("dialog", (dialog) => void dialog.accept());
-      await page.getByRole("button", { name: "Remove", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
-      await closeUsageOptions(page);
-      await expect(card).toHaveCount(0);
-      expect(calls).toEqual(["/first/v1/usage", route, route]);
+      await back();
+      await usage.click();
+      await page.getByTestId("usage-account-unlink").click();
+      await expect(page.getByTestId("usage-account-unlink")).toBeHidden();
+      await page.getByTestId(`usage-account-${source.id}`).click();
+      await page.screenshot({ path: testInfo.outputPath("link.png") });
+      await page.getByTestId("usage-account-link").click();
+      await expect(usage).toContainText(account);
+      await back();
+      await page.getByTestId("provider-usage-accounts").click();
+      await expect(page.getByTestId(`usage-account-${source.id}`)).toContainText(`Work ${width}`);
+      page.once("dialog", (dialog) => {
+        expect(dialog.message()).toContain(`Work ${width}`);
+        void dialog.accept();
+      });
+      await page.getByTestId(`usage-account-remove-${source.id}`).click();
+      await expect(page.getByTestId(`usage-account-${source.id}`)).toHaveCount(0);
+      await back();
+      await page.getByTestId(`provider-connection-${id}`).click();
+      await expect(usage).toContainText("Not linked");
+      expect(calls).toEqual([
+        mode === "sub2api" ? "/first/v1/usage" : "/first/v1/me/quota",
+        route,
+        route,
+      ]);
     } finally {
+      await client.close();
       server.close();
       server.closeAllConnections();
     }

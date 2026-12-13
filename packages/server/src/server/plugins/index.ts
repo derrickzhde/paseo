@@ -325,6 +325,7 @@ export class PluginService {
       throw new Error("The active connection changed. Refresh usage.");
     if (!connectionId || !agentId) return this.usageSources.listReports(options);
 
+    if (options.excludeManaged) return [];
     // Always resolve the committed provider before consulting the account cache.
     // In particular, a managed connection with no link must not discover a local login.
     const reportId = this.managedUsageSources?.reportIdFor(connectionId);

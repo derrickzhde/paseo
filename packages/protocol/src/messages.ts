@@ -2267,6 +2267,7 @@ export const UsageListReportsRequestMessageSchema = z.object({
   type: z.literal("usage.list_reports.request"),
   agentId: z.string().optional(),
   expectedConnectionId: z.string().optional(),
+  excludeManaged: z.boolean().optional(),
   requestId: z.string(),
   reportIds: z.array(z.string()).optional(),
   forceRefresh: z.boolean().optional(),
@@ -3754,6 +3755,7 @@ const ManageUsageSourcesResponseSchema = z.object({
     result: z
       .object({
         sources: z.array(ManagedUsageSourceSchema),
+        addedSourceId: z.string().optional(),
         storage: z.enum(["keyring", "external", "private-file"]),
       })
       .nullable(),
@@ -4625,6 +4627,7 @@ export const ServerInfoStatusPayloadSchema = z
         managedUsageSources: z.boolean().optional(),
         vm2apiUsage: z.boolean().optional(),
         usageConnectionLinks: z.boolean().optional(),
+        separateManagedUsage: z.boolean().optional(),
         // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.
         agentSessionMetrics: z.boolean().optional(),
         // COMPAT(daemonToolsConfig): added in v0.18.2, remove gate after 2027-06-01.

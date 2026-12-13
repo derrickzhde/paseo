@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildCreateAction,
   buildUpdateAction,
+  connectionErrorKey,
   parseConnectionModels,
+  suggestConnectionId,
   validateConnectionForm,
   type ConnectionDraft,
 } from "./connection-form";
@@ -20,6 +22,37 @@ const created: ConnectionDraft = {
 const create = { editing: false, existingIds: [], storage: "keyring" as const };
 
 describe("provider connection form", () => {
+  it("gives recovery advice for rejected saves without displaying arbitrary errors", () => {
+    const errorKey = (message: string) => connectionErrorKey(new Error(message));
+    expect(errorKey("Use a local, TLS or protected relay connection to send an API key.")).toBe(
+      "settings.providerConnections.errors.transport",
+    );
+    expect(errorKey("Connection changed. Reload and try again.")).toBe(
+      "settings.providerConnections.errors.changed",
+    );
+    expect(errorKey("Provider ID is already in use or retired.")).toBe(
+      "settings.providerConnections.errors.reserved",
+    );
+    expect(errorKey("That provider ID is in use by an agent, schedule or host setting.")).toBe(
+      "settings.providerConnections.errors.inUse",
+    );
+    expect(errorKey("Keep the API key out of connection details.")).toBe(
+      "settings.providerConnections.errors.invalid",
+    );
+    expect(
+      errorKey("Could not access API connection storage. Check the host keyring or master key."),
+    ).toBe("settings.providerConnections.errors.storage");
+    expect(errorKey("Unexpected failure: fixture-only-token")).toBeUndefined();
+    expect(connectionErrorKey({ message: "fixture-only-token" })).toBeUndefined();
+  });
+
+  it("suggests a stable, editable ID and leaves non-Latin names for manual entry", () => {
+    expect(suggestConnectionId("  Équipe 1 / Work ")).toBe("equipe-1-work");
+    expect(suggestConnectionId("123")).toBe("api-123");
+    expect(suggestConnectionId("工作")).toBe("");
+    expect(suggestConnectionId("a".repeat(80))).toHaveLength(63);
+  });
+
   it("normalizes model lists", () =>
     expect(parseConnectionModels(" a, b, a ,, ")).toEqual(["a", "b"]));
 

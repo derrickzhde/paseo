@@ -247,6 +247,11 @@ export const ru: TranslationResources = {
       fileTooLarge: "Файл {{fileName}} слишком большой (максимальный размер: {{size}})",
     },
     providerSwitch: {
+      connection: "Подключение",
+      nextConnection: "Следующая отправка · {{from}} → {{to}}",
+      cancelConnection: "Отменить переключение",
+      queuedConnection: "{{provider}} в очереди на следующий ход",
+      connectionFailed: "Не удалось продолжить через {{provider}}",
       connectionHistory:
         "На {{origin}} могут быть отправлены предыдущие сообщения и результаты работы инструментов из этого сеанса.",
       switchingNextMessage: "Переключение на {{provider}} в следующем сообщении",
@@ -477,6 +482,7 @@ export const ru: TranslationResources = {
     },
     providerSwitch: {
       switched: "Переключено с {{from}} на {{to}}",
+      continued: "Переход на {{to}} · Тот же чат",
       nativeSession: "Работа продолжается в том же сеансе агента.",
       contextSummary: "Передано элементов: {{count}} ({{chars}} / {{budget}} симв.)",
       trimmed: "Сокращено: {{reasons}}",
@@ -2666,8 +2672,8 @@ export const ru: TranslationResources = {
     },
   },
   providerUsage: {
-    apiSources: "Источники API",
-    apiSourcesEmpty: "Источников API пока нет.",
+    apiSources: "Аккаунты расхода",
+    apiSourcesEmpty: "Аккаунтов расхода пока нет.",
     apiSourcesLoading: "Загрузка источников API…",
     apiSourcesSub2apiHint: "Показывает доступные периоды, лимиты или баланс кошелька в долларах.",
     apiSourcesCodexHint:
@@ -2687,19 +2693,31 @@ export const ru: TranslationResources = {
       "Рекомендуется. Показывает лимиты расходов за 5 часов и за неделю и остаток в долларах США для этого ключа.",
     apiSourcesUpstreamHint:
       "Показывает использование за 5 часов и за неделю и время сброса лимитов выбранного аккаунта провайдера. При обновлении аккаунт может измениться.",
-    connectionLinks: "Привязки подключений",
-    linkChoose: "Выберите источник для {{connection}}",
-    linkEmpty: "Сначала добавьте управляемое подключение API.",
-    linkNoSources: "Сначала добавьте источник API.",
-    linkNone: "Источник не привязан",
-    linkRemove: "Отвязать",
-    linkError: "Не удалось обновить привязки. Откройте эту страницу заново и повторите попытку.",
-    linkMissing: "К подключению {{connection}} не привязан источник данных об использовании.",
-    currentConnection: "Текущее подключение · {{connection}}",
+    linkChoose: "Выберите аккаунт для {{connection}}",
+    linkMissing: "К {{connection}} не привязан аккаунт расхода.",
+    accountsAdd: "Добавить аккаунт расхода",
+    accountsLink: "Привязать аккаунт",
+    accountsUnlink: "Отвязать",
+    accountsSkip: "Пропустить",
+    accountsSaveLink: "Сохранить и привязать",
+    accountsRetryLink: "Повторить привязку",
+    accountsLinkFailed: "Не удалось обновить привязку. Сохранённый аккаунт по-прежнему доступен.",
+    accountsUsedBy: "Используется в {{names}}",
+    accountsUnlinked: "Не привязан",
+    accountsRemoveLinked: "При удалении аккаунта также будут удалены привязки к {{names}}.",
+    accountsView: "Показать расход",
+    accountsOff:
+      "Проверка расхода отключена для всех на этом хосте. Агента по-прежнему можно запустить.",
+    accountTitle: "Аккаунт расхода",
+    linkAccount: "Привязать аккаунт расхода",
+    manageConnection: "Управление подключением",
+    returnHost: "Вернуться к {{name}}",
+    checkingConnection: "Проверка подключения…",
+    updateHost: "Обновите хост для управления аккаунтами расхода.",
     apiSourcesTemplate: "Шаблон",
     apiSourcesLabel: "Метка аккаунта (необязательно)",
-    apiSourcesBaseUrl: "Базовый URL",
-    apiSourcesKey: "Ключ API",
+    apiSourcesBaseUrl: "Базовый URL расхода",
+    apiSourcesKey: "Ключ API расхода",
     apiSourcesEndpoint: "Адрес для данных об использовании: {{endpoint}}",
     apiSourcesAuthorize:
       "Я разрешаю отправлять ключ API на {{endpoint}} сейчас и при каждом ручном обновлении.",
@@ -2709,10 +2727,11 @@ export const ru: TranslationResources = {
       "Я согласен сохранить этот ключ API в закрытом файле без шифрования связкой ключей.",
     apiSourcesRemove: "Удалить",
     apiSourcesRemoveTitle: "Удалить {{label}}?",
-    apiSourcesRemoveMessage: "Сохранённый источник API будет удалён.",
-    apiSourcesError: "Не удалось управлять источниками API.",
+    apiSourcesRemoveMessage: "Сохранённый аккаунт расхода будет удалён.",
+    apiSourcesError: "Не удалось загрузить или сохранить аккаунты расхода.",
     apiSourcesUnsupported: "Адрес данных об использовании вернул неподдерживаемый ответ.",
-    apiSourcesDisabled: "Включите учёт использования, прежде чем добавлять источник API.",
+    apiSourcesDisabled:
+      "Проверка расхода отключена для всех на этом хосте. Включите её в разделе расхода, чтобы добавить аккаунт.",
     apiSourcesCredentials: "Учётные данные API отклонены.",
     apiSourcesStorage:
       "Защищённое хранилище недоступно; требуется явное согласие на закрытый файл.",
@@ -3784,6 +3803,15 @@ export const ru: TranslationResources = {
       },
     },
     providerConnections: {
+      use: "Использовать подключение API · {{name}}",
+      keySaved: "Сохранён на этом хосте",
+      edit: "Изменить подключение",
+      needWorkspace: "Чтобы запустить агента, откройте рабочую область на этом хосте.",
+      replace: "Заменить ключ",
+      spend:
+        "Все, у кого есть доступ к подключению, могут расходовать лимит ключа. Новый ключ применяется при запуске или повторном открытии.",
+      claudeUrl: "Укажите базовый URL Anthropic Messages.",
+      codexUrl: "Укажите базовый URL Responses API.",
       title: "Подключения API",
       add: "Добавить подключение",
       empty: "Нет сохранённых подключений API",
@@ -3822,6 +3850,16 @@ export const ru: TranslationResources = {
       error: "Не удалось обновить подключения API. Проверьте хост и повторите попытку.",
       testFailed: "Не удалось получить список моделей через это подключение. Проверьте URL и ключ.",
       errors: {
+        inUse: "Этот ID подключения уже используется агентом, расписанием или настройками хоста.",
+        transport:
+          "Для отправки ключей API используйте локальное подключение, SSH, TLS или защищённый ретранслятор.",
+        changed:
+          "Подключение изменено или удалено. Закройте и снова откройте подключения API, чтобы обновить список.",
+        reserved:
+          "Выберите другой ID подключения. Этот ID зарезервирован, занят или выведен из использования.",
+        storage:
+          "У хоста нет доступа к хранилищу ключей. Проверьте связку ключей хоста или PASEO_PROVIDER_KEY_FILE.",
+        invalid: "Проверьте название, модели и ключ. Вводите ключ только в поле ключа API.",
         label: "Введите название.",
         id: "Используйте строчные буквы, цифры и дефисы, начиная с буквы. ID должен быть новым.",
         url: "Используйте HTTPS-адрес или HTTP для localhost.",

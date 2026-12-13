@@ -41,6 +41,7 @@ const SHEET_SNAP_POINTS = ["80%", "90%"];
 const COMPACT_SHEET_KEYS = ["Escape", ...MOBILE_MODEL_PAGE_KEYBOARD_KEYS] as const;
 
 interface CombinedModelSelectorProps {
+  triggerLabel?: string | null;
   providers: ProviderSelectorProvider[];
   selectedProvider: string;
   selectedModel: string;
@@ -97,6 +98,7 @@ function DesktopCombinedModelSelector({
   providers,
   selectedProvider,
   selectedModel,
+  triggerLabel,
   onSelect,
   isLoading,
   profiles = null,
@@ -157,6 +159,7 @@ function DesktopCombinedModelSelector({
         disabled={disabled}
         onPress={handleTriggerPress}
         labels={labels}
+        triggerLabel={triggerLabel}
         selectedProvider={selectedProvider}
         serverId={serverId}
         renderTrigger={renderTrigger}
@@ -190,6 +193,7 @@ function CompactCombinedModelSelector({
   providers,
   selectedProvider,
   selectedModel,
+  triggerLabel,
   onSelect,
   isLoading,
   profiles = null,
@@ -311,6 +315,7 @@ function CompactCombinedModelSelector({
         disabled={disabled}
         onPress={handleTriggerPress}
         labels={labels}
+        triggerLabel={triggerLabel}
         selectedProvider={selectedProvider}
         serverId={serverId}
         renderTrigger={renderTrigger}
@@ -409,6 +414,7 @@ function ModelSelectorTrigger({
   disabled,
   onPress,
   labels,
+  triggerLabel,
   selectedProvider,
   serverId,
   renderTrigger,
@@ -420,6 +426,7 @@ function ModelSelectorTrigger({
   disabled: boolean;
   onPress: () => void;
   labels: { selectedModelLabel: string; triggerLabel: string };
+  triggerLabel?: string | null;
   selectedProvider: string;
   serverId: string | null;
   renderTrigger: CombinedModelSelectorProps["renderTrigger"];
@@ -448,7 +455,7 @@ function ModelSelectorTrigger({
     [disabled, isOpen, renderTrigger, triggerFill],
   );
   const accessibilityLabel = t("modelSelector.selectedModel", {
-    model: labels.selectedModelLabel,
+    model: triggerLabel ?? labels.selectedModelLabel,
   });
   const { showCaret, tooltip } = toolbar ?? DEFAULT_TRIGGER_DECORATION;
 
@@ -466,7 +473,7 @@ function ModelSelectorTrigger({
       >
         {({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) =>
           renderTrigger({
-            selectedModelLabel: labels.triggerLabel,
+            selectedModelLabel: triggerLabel ?? labels.triggerLabel,
             onPress,
             disabled,
             isOpen,
@@ -502,7 +509,7 @@ function ModelSelectorTrigger({
         </View>
       ) : null}
       <Text style={styles.triggerText} numberOfLines={1} ellipsizeMode="tail">
-        {labels.triggerLabel}
+        {triggerLabel ?? labels.triggerLabel}
       </Text>
     </ComboboxTrigger>
   );

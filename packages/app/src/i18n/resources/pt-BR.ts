@@ -246,6 +246,11 @@ export const ptBR: TranslationResources = {
       fileTooLarge: "{{fileName}} é grande demais (máximo {{size}})",
     },
     providerSwitch: {
+      connection: "Conexão",
+      nextConnection: "Próximo envio · {{from}} → {{to}}",
+      cancelConnection: "Cancelar troca",
+      queuedConnection: "{{provider}} na fila para o próximo turno",
+      connectionFailed: "Não foi possível retomar em {{provider}}",
       connectionHistory:
         "{{origin}} pode receber mensagens e resultados de ferramentas anteriores desta sessão.",
       switchingNextMessage: "Trocando para {{provider}} na próxima mensagem",
@@ -477,6 +482,7 @@ export const ptBR: TranslationResources = {
     },
     providerSwitch: {
       switched: "Trocado de {{from}} para {{to}}",
+      continued: "Alterado para {{to}} · Mesma conversa",
       nativeSession: "A mesma sessão nativa foi mantida.",
       contextSummary: "{{count}} itens transferidos ({{chars}} / {{budget}} caracteres)",
       trimmed: "Cortado: {{reasons}}",
@@ -2659,8 +2665,8 @@ export const ptBR: TranslationResources = {
     },
   },
   providerUsage: {
-    apiSources: "Fontes de API",
-    apiSourcesEmpty: "Nenhuma fonte de API ainda.",
+    apiSources: "Contas de uso",
+    apiSourcesEmpty: "Ainda não há contas de uso.",
     apiSourcesLoading: "Carregando fontes de API…",
     apiSourcesSub2apiHint:
       "Mostra os períodos e as cotas ou o saldo em dólares informados pela API.",
@@ -2681,19 +2687,31 @@ export const ptBR: TranslationResources = {
       "Recomendado. Mostra os limites de gastos por 5 horas e por semana e o valor restante em USD para esta chave.",
     apiSourcesUpstreamHint:
       "Mostra o uso de 5 horas e semanal e os horários de reinício da conta de origem selecionada. A conta pode mudar ao atualizar.",
-    connectionLinks: "Fontes por conexão",
-    linkChoose: "Escolha uma fonte de uso para {{connection}}",
-    linkEmpty: "Adicione uma conexão de API gerenciada primeiro.",
-    linkNoSources: "Adicione uma fonte de API primeiro.",
-    linkNone: "Nenhuma fonte de uso vinculada",
-    linkRemove: "Desvincular",
-    linkError: "Não foi possível atualizar os vínculos. Reabra esta página para tentar novamente.",
-    linkMissing: "Nenhuma fonte de uso vinculada a {{connection}}.",
-    currentConnection: "Conexão atual · {{connection}}",
+    linkChoose: "Escolha uma conta para {{connection}}",
+    linkMissing: "Nenhuma conta de uso vinculada a {{connection}}.",
+    accountsAdd: "Adicionar conta de uso",
+    accountsLink: "Vincular conta",
+    accountsUnlink: "Desvincular",
+    accountsSkip: "Pular por enquanto",
+    accountsSaveLink: "Salvar e vincular",
+    accountsRetryLink: "Tentar vincular novamente",
+    accountsLinkFailed: "Não foi possível atualizar o vínculo. A conta salva continua disponível.",
+    accountsUsedBy: "Usada por {{names}}",
+    accountsUnlinked: "Sem vínculo",
+    accountsRemoveLinked: "Remover esta conta também desvinculará {{names}}.",
+    accountsView: "Ver uso",
+    accountsOff:
+      "A verificação de uso está desativada para todos neste host. Você ainda pode iniciar um agente.",
+    accountTitle: "Conta de uso",
+    linkAccount: "Vincular conta de uso",
+    manageConnection: "Gerenciar conexão",
+    returnHost: "Voltar a {{name}}",
+    checkingConnection: "Verificando conexão…",
+    updateHost: "Atualize o host para gerenciar contas de uso.",
     apiSourcesTemplate: "Modelo",
     apiSourcesLabel: "Rótulo da conta (opcional)",
-    apiSourcesBaseUrl: "URL base",
-    apiSourcesKey: "Chave de API",
+    apiSourcesBaseUrl: "URL base de uso",
+    apiSourcesKey: "Chave da API de uso",
     apiSourcesEndpoint: "Endpoint de uso: {{endpoint}}",
     apiSourcesAuthorize:
       "Autorizo enviar a chave de API para {{endpoint}} agora e em cada atualização manual.",
@@ -2703,10 +2721,11 @@ export const ptBR: TranslationResources = {
       "Concordo em salvar esta chave de API em um arquivo privado sem criptografia do keyring.",
     apiSourcesRemove: "Remover",
     apiSourcesRemoveTitle: "Remover {{label}}?",
-    apiSourcesRemoveMessage: "Isso remove a fonte de API salva.",
-    apiSourcesError: "Não foi possível gerenciar as fontes de API.",
+    apiSourcesRemoveMessage: "A conta de uso salva será removida.",
+    apiSourcesError: "Não foi possível carregar ou salvar as contas de uso.",
     apiSourcesUnsupported: "O endpoint de uso não retornou uma resposta de uso compatível.",
-    apiSourcesDisabled: "Ative o uso antes de adicionar uma fonte de API.",
+    apiSourcesDisabled:
+      "A verificação de uso está desativada para todos neste host. Ative-a em Uso para adicionar uma conta.",
     apiSourcesCredentials: "As credenciais de API foram recusadas.",
     apiSourcesStorage:
       "O armazenamento seguro está indisponível; é necessário consentimento explícito para o arquivo privado.",
@@ -3770,6 +3789,15 @@ export const ptBR: TranslationResources = {
       },
     },
     providerConnections: {
+      use: "Usar conexão de API · {{name}}",
+      keySaved: "Salva neste host",
+      edit: "Editar conexão",
+      needWorkspace: "Abra um espaço de trabalho neste host para iniciar um agente.",
+      replace: "Substituir chave",
+      spend:
+        "Qualquer pessoa que use esta conexão pode gerar cobranças nesta chave. A nova chave vale ao iniciar ou reabrir a sessão.",
+      claudeUrl: "Use a URL base do Anthropic Messages.",
+      codexUrl: "Use a URL base da API Responses.",
       title: "Conexões de API",
       add: "Adicionar conexão",
       empty: "Nenhuma conexão de API salva",
@@ -3806,6 +3834,17 @@ export const ptBR: TranslationResources = {
       error: "Não foi possível atualizar as conexões de API. Verifique o host e tente novamente.",
       testFailed: "Não foi possível listar os modelos com esta conexão. Verifique a URL e a chave.",
       errors: {
+        inUse: "Um agente, agendamento ou ajuste do host já usa este ID de conexão.",
+        transport:
+          "Use uma conexão local, SSH, TLS ou um relay protegido para enviar chaves de API.",
+        changed:
+          "Esta conexão foi alterada ou removida. Feche e reabra as conexões de API para atualizar a lista.",
+        reserved:
+          "Escolha outro ID de conexão. Este está reservado, em uso ou desativado permanentemente.",
+        storage:
+          "O host não conseguiu acessar o armazenamento de chaves. Verifique o chaveiro do host ou PASEO_PROVIDER_KEY_FILE.",
+        invalid:
+          "Confira o nome, os modelos e a chave. Insira a chave apenas no campo de chave de API.",
         label: "Informe um rótulo.",
         id: "Use letras minúsculas, números e hífens, começando com uma letra. O ID deve ser novo.",
         url: "Use uma URL HTTPS, ou HTTP em localhost.",

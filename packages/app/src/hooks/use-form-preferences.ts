@@ -27,7 +27,7 @@ export interface UseFormPreferencesReturn {
   updatePreferences: (updates: FormPreferenceUpdate) => Promise<FormPreferences>;
 }
 
-export function useFormPreferences(): UseFormPreferencesReturn {
+export function useFormPreferences(transient = false): UseFormPreferencesReturn {
   const queryClient = useQueryClient();
   const { data, isPending } = useQuery({
     queryKey: FORM_PREFERENCES_QUERY_KEY,
@@ -40,15 +40,16 @@ export function useFormPreferences(): UseFormPreferencesReturn {
 
   const updatePreferences = useCallback(
     async (updates: FormPreferenceUpdate) => {
+      if (transient) return DEFAULT_FORM_PREFERENCES;
       const next = await createAgentPreferencesService.update(updates);
       queryClient.setQueryData<FormPreferences>(FORM_PREFERENCES_QUERY_KEY, next);
       return next;
     },
-    [queryClient],
+    [queryClient, transient],
   );
 
   return {
-    preferences,
+    preferences: transient ? DEFAULT_FORM_PREFERENCES : preferences,
     isLoading: isPending,
     updatePreferences,
   };

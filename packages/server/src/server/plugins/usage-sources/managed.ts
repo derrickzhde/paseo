@@ -220,6 +220,7 @@ export class ManagedUsageSources {
         await this.vault.write(next);
         this.accounts = next;
         this.register(account, initial);
+        return { ...this.list(), addedSourceId: account.id };
       } else {
         const next = this.accounts.filter((account) => account.id !== action.id);
         if (next.length === this.accounts.length) throw new UsageSourceError("missing");
@@ -227,14 +228,12 @@ export class ManagedUsageSources {
         this.accounts = next;
         this.registry.unregister(`managed.${action.id}`);
       }
-      if (action.kind !== "add") {
-        for (const listener of this.linkListeners) {
-          try {
-            listener();
-          } catch {
-            // A disconnected observer cannot undo a committed vault write.
-            this.linkListeners.delete(listener);
-          }
+      for (const listener of this.linkListeners) {
+        try {
+          listener();
+        } catch {
+          // A disconnected observer cannot undo a committed vault write.
+          this.linkListeners.delete(listener);
         }
       }
       return this.list();

@@ -4,7 +4,9 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { UsageCard } from "./card";
 import { useUsageDisplay } from "./display";
-import { useAgentUsage } from "./queries";
+import { useAgentUsage, useAgentUsageScope, useConnectionName } from "./queries";
+import { useUsageSetting } from "./setting";
+import type { AgentUsageView } from "./model";
 import type { UsageReportEntry } from "./types";
 
 /**
@@ -24,8 +26,70 @@ export function AgentUsage({
   /** Whether each card has a Refresh button; a surface that cannot be pressed hides it. */
   refreshable: boolean;
 }) {
-  const { t } = useTranslation();
   const view = useAgentUsage(serverId, agentId);
+  const { connectionId } = useAgentUsageScope(serverId, agentId);
+  if (connectionId)
+    return (
+      <ManagedAgentUsage
+        serverId={serverId}
+        agentId={agentId}
+        connectionId={connectionId}
+        view={view}
+        standalone={standalone}
+        refreshable={refreshable}
+      />
+    );
+  return (
+    <AgentUsageContent
+      serverId={serverId}
+      agentId={agentId}
+      view={view}
+      standalone={standalone}
+      refreshable={refreshable}
+    />
+  );
+}
+
+interface ContentProps {
+  serverId: string;
+  agentId: string;
+  view: AgentUsageView;
+  standalone: boolean;
+  refreshable: boolean;
+}
+
+export function ManagedAgentUsage({
+  connectionId,
+  ...props
+}: ContentProps & { connectionId: string }) {
+  const { t } = useTranslation();
+  const { label, title } = useConnectionName(props.serverId, connectionId);
+  const usage = useUsageSetting(props.serverId);
+  const { view } = props;
+  const reports = view.kind === "ready" ? view.reports : [];
+  const { display } = useUsageDisplay(reports);
+  let body = <AgentUsageContent {...props} standalone />;
+  if (usage.ready && !usage.enabled)
+    body = <Text style={styles.message}>{t("providerUsage.accountsOff")}</Text>;
+  else if (reports[0] && !display.isCardOn(reports[0]))
+    body = <Text style={styles.message}>{t("providerUsage.allSourcesHidden")}</Text>;
+  else if (view.kind === "unlinked")
+    body = (
+      <Text style={styles.message}>{t("providerUsage.linkMissing", { connection: label })}</Text>
+    );
+  return (
+    <>
+      {props.standalone ? null : <View style={styles.divider} />}
+      <Text style={styles.title} testID="usage-connection-title">
+        {title}
+      </Text>
+      {body}
+    </>
+  );
+}
+
+function AgentUsageContent({ view, serverId, agentId, standalone, refreshable }: ContentProps) {
+  const { t } = useTranslation();
   if (view.kind === "none") return null;
   return (
     <>
@@ -77,6 +141,12 @@ function AgentUsageCards({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  title: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    fontWeight: "600",
+    marginBottom: theme.spacing[2],
+  },
   divider: { height: 1, backgroundColor: theme.colors.border },
   message: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
 }));

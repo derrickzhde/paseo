@@ -77,7 +77,8 @@ export function UsageCard({
   const revealsWithoutHover = useRevealsWithoutHover();
   const { refresh, refreshState } = useReportRefresh(serverId, entry, agentId);
   // Where there is no hover the freshness is printed on the card; elsewhere the Refresh tooltip.
-  const showsFreshnessInline = revealsWithoutHover || !refreshable;
+  const showsFreshnessInline =
+    revealsWithoutHover || !refreshable || entry.sourceId.startsWith("managed.");
   const usage = entry.report;
   const status = statusText(usage, t);
   // A failure or acknowledged deferred refresh counts down to its retry time.

@@ -1259,7 +1259,10 @@ function ComposerContentImpl({
     rawStagedSwitch.provider !== agentState.provider
       ? rawStagedSwitch
       : null;
-  const { entries: providerSnapshotEntries } = useProvidersSnapshot(serverId, { cwd });
+  const { entries: providerSnapshotEntries } = useProvidersSnapshot(serverId, {
+    cwd,
+    includeManaged: true,
+  });
   const stagedOrigin = stagedSwitch
     ? providerSnapshotEntries?.find((entry) => entry.provider === stagedSwitch.provider)
         ?.managedConnection?.origin
@@ -1267,6 +1270,13 @@ function ComposerContentImpl({
   const stagedProviderLabel = stagedSwitch
     ? resolveProviderLabel(stagedSwitch.provider, providerSnapshotEntries)
     : null;
+  const liveManagedConnection = providerSnapshotEntries?.find(
+    (entry) => entry.provider === agentState.provider,
+  )?.managedConnection;
+  const stagedManagedConnection = stagedSwitch
+    ? providerSnapshotEntries?.find((entry) => entry.provider === stagedSwitch.provider)
+        ?.managedConnection
+    : undefined;
   const providerLabel = useCallback(
     (provider: string) => resolveProviderLabel(provider, providerSnapshotEntries),
     [providerSnapshotEntries],
@@ -1728,7 +1738,13 @@ function ComposerContentImpl({
                 client,
               });
               if (!settled.applied) {
-                setSendError(settled.errorMessage);
+                setSendError(
+                  stagedOrigin && stagedProviderSwitch
+                    ? t("composer.providerSwitch.connectionFailed", {
+                        provider: providerLabel(stagedProviderSwitch.provider),
+                      })
+                    : settled.errorMessage,
+                );
               }
             }
           },
@@ -1755,6 +1771,7 @@ function ComposerContentImpl({
     appSettings.sendBehavior,
     client,
     onAttentionPromptSend,
+    providerLabel,
     serverId,
     stagedOrigin,
     stagedSwitch,
@@ -2557,11 +2574,28 @@ function ComposerContentImpl({
 
   const stagedSwitchBannerNode = useMemo(() => {
     if (!stagedSwitch || !stagedProviderLabel || isStagedSwitchInFlight) return null;
-    const message = isAgentRunning
-      ? t("composer.providerSwitch.switchingAfterTurn", { provider: stagedProviderLabel })
-      : t("composer.providerSwitch.switchingNextMessage", { provider: stagedProviderLabel });
+    let message: string;
+    if (stagedManagedConnection && liveManagedConnection) {
+      message = t("composer.providerSwitch.nextConnection", {
+        from: providerLabel(agentState.provider ?? ""),
+        to: stagedProviderLabel,
+      });
+    } else if (isAgentRunning) {
+      message = t("composer.providerSwitch.switchingAfterTurn", { provider: stagedProviderLabel });
+    } else {
+      message = t("composer.providerSwitch.switchingNextMessage", {
+        provider: stagedProviderLabel,
+      });
+    }
     return (
-      <View style={styles.stagedSwitchBanner} testID="staged-provider-switch-banner">
+      <View
+        style={styles.stagedSwitchBanner}
+        testID="staged-provider-switch-banner"
+        accessibilityLiveRegion={stagedManagedConnection ? "polite" : undefined}
+        accessibilityLabel={
+          stagedManagedConnection ? t("composer.providerSwitch.connection") : undefined
+        }
+      >
         <View style={styles.stagedSwitchLabelRow}>
           <ThemedArrowRightLeft size={ICON_SIZE.sm} uniProps={iconForegroundMutedMapping} />
           <Text style={styles.stagedSwitchText} numberOfLines={stagedOrigin ? undefined : 1}>
@@ -2577,7 +2611,9 @@ function ComposerContentImpl({
           onPress={handleCancelStagedSwitch}
           testID="cancel-staged-provider-switch"
         >
-          {t("common.actions.cancel")}
+          {stagedManagedConnection
+            ? t("composer.providerSwitch.cancelConnection")
+            : t("common.actions.cancel")}
         </Button>
       </View>
     );
@@ -2586,6 +2622,10 @@ function ComposerContentImpl({
     isAgentRunning,
     isStagedSwitchInFlight,
     stagedProviderLabel,
+    stagedManagedConnection,
+    liveManagedConnection,
+    agentState.provider,
+    providerLabel,
     stagedOrigin,
     stagedSwitch,
     t,

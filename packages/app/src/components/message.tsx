@@ -1493,7 +1493,7 @@ export const ProviderSwitchMarker = memo(function ProviderSwitchMarker({
   context,
 }: ProviderSwitchMarkerProps) {
   const { t } = useTranslation();
-  const { entries: providerEntries } = useProvidersSnapshot(serverId);
+  const { entries: providerEntries } = useProvidersSnapshot(serverId, { includeManaged: true });
   const [expanded, setExpanded] = useState(false);
   const handleToggle = useCallback(() => setExpanded((prev) => !prev), []);
 
@@ -1502,10 +1502,9 @@ export const ProviderSwitchMarker = memo(function ProviderSwitchMarker({
   const fromModelLabel = resolveProviderSwitchModelLabel(fromProvider, fromModel, providerEntries);
   const toModelLabel = resolveProviderSwitchModelLabel(toProvider, toModel, providerEntries);
 
-  const title = t("message.providerSwitch.switched", {
-    from: fromLabel,
-    to: toLabel,
-  });
+  const title = context?.nativeSession
+    ? t("message.providerSwitch.continued", { to: toLabel })
+    : t("message.providerSwitch.switched", { from: fromLabel, to: toLabel });
   let contextLine: string | null = null;
   if (context?.nativeSession) {
     contextLine = t("message.providerSwitch.nativeSession");

@@ -5,7 +5,7 @@ import { SvgXml } from "react-native-svg";
 import { withUnistyles } from "react-native-unistyles";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { rankProviderCatalog } from "@/components/provider-catalog-search";
-import { SettingsCard, SettingsRow } from "@/components/settings";
+import { SettingsCard, SettingsDetailRow, SettingsRow } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import {
   useAcpProviderCatalog,
@@ -24,6 +24,7 @@ export interface AddProviderSheetProps {
   serverId: string;
   visible: boolean;
   onClose: () => void;
+  onConnections?: () => void;
   /** The provider is in config and listed; open its detail. */
   onAdded: (providerId: string) => void;
   frame?: ProviderSheetFrame;
@@ -35,6 +36,7 @@ export function AddProviderSheet({
   visible,
   onClose,
   onAdded,
+  onConnections,
   frame = OVERLAY_SHEET_FRAME,
 }: AddProviderSheetProps) {
   const { t } = useTranslation();
@@ -109,6 +111,14 @@ export function AddProviderSheet({
       testID="add-provider-sheet"
     >
       <SettingsCard>
+        {onConnections && !search.trim() ? (
+          <SettingsDetailRow
+            label={t("settings.providerConnections.title")}
+            hint="Claude Code · Codex"
+            onPress={onConnections}
+            testID="provider-connections-open"
+          />
+        ) : null}
         {available.length === 0 ? (
           <SettingsRow hint={t("providerCatalog.noProviders")} />
         ) : (

@@ -56,6 +56,8 @@ interface CompactModelSheetProps {
   /** False when the toolbar is too narrow for labels: the trigger shows the provider glyph only. */
   showLabels: boolean;
   canSwitchProvider: boolean;
+  /** Trigger text that replaces the model label, such as "Connection · Model"; null keeps the model. */
+  triggerLabel?: string | null;
   /** Carries the composer's contexts into the sheets, which draw away from it. */
   contextBridge?: ContextBridge | null;
   controls: AgentSheetControls;
@@ -122,6 +124,7 @@ export function CompactModelSheet({
   glyphs,
   showLabels,
   canSwitchProvider,
+  triggerLabel = null,
   contextBridge = null,
   controls,
   pluginItems,
@@ -167,15 +170,15 @@ export function CompactModelSheet({
     <>
       <ModelSheetTrigger
         ModelIcon={hasSelectedProvider ? ModelIcon : null}
-        modelLabel={shortModelLabel(labels.triggerLabel)}
+        modelLabel={triggerLabel ?? shortModelLabel(labels.triggerLabel)}
         thinkingLabel={thinkingLabel}
         glyphs={glyphs}
-        iconOnly={!showLabels && hasSelectedProvider}
+        iconOnly={!triggerLabel && !showLabels && hasSelectedProvider}
         isOpen={isOpen}
         disabled={disabled}
         onPress={toggle}
         accessibilityLabel={t("modelSelector.selectedModel", {
-          model: labels.selectedModelLabel,
+          model: triggerLabel ?? labels.selectedModelLabel,
         })}
         effortKeys={effortKeys}
       />

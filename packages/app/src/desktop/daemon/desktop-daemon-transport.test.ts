@@ -103,7 +103,9 @@ describe("desktop-daemon-transport", () => {
 
     expect(open({ transportType: "socket", transportPath: "/tmp/paseo.sock" }).local).toBe(true);
     expect(open({ transportType: "pipe", transportPath: "\\\\.\\pipe\\paseo" }).local).toBe(true);
-    expect(open({ transportType: "ssh", host: "deploy@example.com" }).local).toBe(false);
+    const ssh = open({ transportType: "ssh", host: "deploy@example.com" });
+    expect(ssh.local).toBe(false);
+    expect(ssh.confidential).toBe(true);
   });
 
   it.each([0, 65536])("rejects an out-of-range Remote SSH port (%s)", (sshPort) => {

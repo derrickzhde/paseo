@@ -227,17 +227,16 @@ export function resolveConnectionSummary(
   t: TFunction = i18n.t,
 ): PinnedUsageSource[] {
   if (!entry || preferences.pins?.length === 0) return [];
-  const scoped = { ...preferences, cardVisibility: {} };
-  const selected = resolvePinnedUsage([entry], scoped, t);
+  const selected = resolvePinnedUsage([entry], preferences, t);
   if (selected.length) return selected;
-  const defaults = resolvePinnedUsage([entry], { ...scoped, pins: null }, t);
+  const defaults = resolvePinnedUsage([entry], { ...preferences, pins: null }, t);
   if (defaults.length) return defaults;
   const balance = resolveUsageSnapshot(entry)?.report.balances?.find(canPinBalance);
   if (!balance) return [];
   return resolvePinnedUsage(
     [entry],
     {
-      ...scoped,
+      ...preferences,
       pins: [{ sourceId: entry.sourceId, balanceId: balance.id }],
     },
     t,

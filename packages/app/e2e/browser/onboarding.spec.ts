@@ -70,6 +70,7 @@ test("a new user is walked through setup once", async ({ page }, testInfo) => {
       await continueSetup(page);
       await expectSetupStep(page, "Your providers");
       await expect(setupModal(page).getByTestId("host-page-providers-card")).toBeVisible();
+      await expect(page.getByTestId("provider-connections-open")).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath("2-providers.png") });
     });
 
@@ -85,6 +86,7 @@ test("a new user is walked through setup once", async ({ page }, testInfo) => {
       await setupModal(page).getByTestId("provider-list-add").click();
       const add = setupSheet(page, "add-provider-sheet");
       await expectSheetCoversSetupCard(page, add);
+      await expect(page.getByTestId("provider-connections-open")).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(add).toHaveCount(0);
       await expectSetupStep(page, "Your providers");
