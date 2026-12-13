@@ -269,11 +269,11 @@ it("propagates connection and request failures", async () => {
 });
 
 describe("usage CLI registration", () => {
-  it("registers default, ls and inspect with the accepted selectors", async () => {
+  it("registers default, ls, inspect and source with the accepted selectors", async () => {
     const usage = (await createCliForArgv(["usage"])).commands.find(
       (command) => command.name() === "usage",
     )!;
-    expect(usage.commands.map((command) => command.name())).toEqual(["ls", "inspect"]);
+    expect(usage.commands.map((command) => command.name())).toEqual(["ls", "inspect", "source"]);
     expect(usage.helpInformation()).toContain("--agent <id>");
     expect(usage.commands[0]!.helpInformation()).toContain("--refresh");
     expect(usage.commands[1]!.helpInformation()).toContain("<report-id>");
