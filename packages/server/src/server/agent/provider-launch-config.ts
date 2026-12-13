@@ -32,10 +32,11 @@ import {
   type ProviderRuntimeSettings as ConfiguredRuntimeSettings,
 } from "@getpaseo/protocol/provider-config";
 
-export interface ProviderRuntimeSettings extends ConfiguredRuntimeSettings {
+// A type alias, not an interface: callers pass settings where Record<string, unknown> is expected.
+export type ProviderRuntimeSettings = ConfiguredRuntimeSettings & {
   // Only the native session spawn and authenticated discovery may resolve this.
   connection?: { revision: string; credentials: () => Record<string, string> };
-}
+};
 
 export function managedConnectionEnv(
   settings?: ProviderRuntimeSettings,
