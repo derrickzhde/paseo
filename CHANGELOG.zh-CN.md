@@ -3,8 +3,8 @@
 ## 0.21.4 - 2026-12-13
 
 - **集成上游 v0.21.3 的 Fork 版本：** 包含 [上游 v0.21.3](https://github.com/getpaseo/paseo/releases/tag/v0.21.3)。由于上游现在使用该版本号，fork 0.21.3 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
-- **会话内切换 API 连接：** 在主机上保存 Claude Code 和 Codex API 端点，在应用或 CLI 中把它们作为自定义提供方选择，并在轮次之间切换，原 Claude 会话或 Codex 线程继续进行。
-- **托管 API 用量来源：** 主机管理员可以在应用中或通过 `paseo usage source` 添加 Sub2API、Codex 兼容网关、OpenRouter 和 vm2api 用量来源。密钥保存在主机保管库中，每个用量 URL 在发送凭据前都需要批准；关联到 API 连接的来源会在用量报告中跟随 Agent 当前使用的连接。
+- **会话内切换 API 连接：** 在主机的 **添加 Provider → API 连接** 中保存 Claude Code 和 Codex API 端点，也可以通过桌面端 SSH 连接保存。从连接详情页、命令中心的 **使用 API 连接** 操作或 CLI 启动 Agent，并在轮次之间切换连接，原 Claude 会话或 Codex 线程继续进行。直接登录的 Claude Code 和 Codex 保留各自的提供方列表、默认设置和用量。
+- **托管 API 用量来源：** 主机管理员可以在应用中或通过 `paseo usage source` 添加 Sub2API、Codex 兼容网关、OpenRouter 和 vm2api 用量来源。密钥保存在主机保管库中，每个用量 URL 在发送凭据前都需要批准；通过连接的 **用量账户** 关联的来源会在用量报告中跟随 Agent 当前使用的连接。
 
 ### 变更
 

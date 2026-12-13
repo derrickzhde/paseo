@@ -3,8 +3,8 @@
 ## 0.21.4 - 2026-12-13
 
 - **Fork release integrating upstream v0.21.3:** Includes [upstream v0.21.3](https://github.com/getpaseo/paseo/releases/tag/v0.21.3). The fork 0.21.3 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
-- **Switch API connections within a session:** Save Claude Code and Codex API endpoints on the host, choose them as custom providers in the app or CLI, and switch between them between turns while the original Claude session or Codex thread continues.
-- **Managed API usage sources:** Host administrators can add Sub2API, Codex-compatible gateway, OpenRouter and vm2api usage sources in the app or with `paseo usage source`. Keys stay in the host vault, each usage URL needs approval before credentials are sent, and a source linked to an API connection follows the agent's active connection in usage reports.
+- **Switch API connections within a session:** Save Claude Code and Codex API endpoints on the host under **Add provider → API connections**, including over a desktop SSH connection. Start an agent from a connection's details page, the **Use API connection** Command Center action or the CLI, and switch between connections between turns while the original Claude session or Codex thread continues. Direct Claude Code and Codex login keep their own provider list, defaults and usage.
+- **Managed API usage sources:** Host administrators can add Sub2API, Codex-compatible gateway, OpenRouter and vm2api usage sources in the app or with `paseo usage source`. Keys stay in the host vault, each usage URL needs approval before credentials are sent, and a source linked through a connection's **Usage account** follows the agent's active connection in usage reports.
 
 ### Changed
 
