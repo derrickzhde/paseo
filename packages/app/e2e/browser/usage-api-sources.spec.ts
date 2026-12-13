@@ -9,7 +9,6 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { expect, test as baseTest } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
-import { openPhoneMoreSheet } from "../support/helpers/phone-sidebar";
 import { seedSidebarFooterPreferences } from "../support/helpers/sidebar-nav-settings";
 import {
   openCompactSidebar,
@@ -162,10 +161,7 @@ for (const { width, mode } of [
       });
       await seedSidebarFooterPreferences(page, [{ key: "usage", visible: true }]);
       await gotoAppShell(page);
-      if (width === 390) {
-        await openCompactSidebar(page);
-        await openPhoneMoreSheet(page);
-      }
+      if (width === 390) await openCompactSidebar(page);
       await openUsageFromItem(page);
       const manage = async () => {
         await openUsageOptions(page);
