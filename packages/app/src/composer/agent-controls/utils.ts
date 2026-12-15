@@ -1,4 +1,10 @@
-import type { AgentModelDefinition, ProviderSnapshotEntry } from "@getpaseo/protocol/agent-types";
+import type {
+  AgentModelDefinition,
+  ProviderOptions,
+  ProviderSnapshotEntry,
+} from "@getpaseo/protocol/agent-types";
+import type { FormPreferences } from "@/hooks/use-form-preferences";
+import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { i18n } from "@/i18n/i18next";
 import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 import {
@@ -264,5 +270,72 @@ export function resolveAgentModelSelection(input: {
     thinkingOptions,
     selectedThinkingId,
     displayThinking,
+  };
+}
+
+function resolveDraftTargetModelId(
+  modelId: string,
+  preferredModel: string | undefined,
+  nextModels: AgentModelDefinition[] | null,
+): string | null {
+  if (modelId) return modelId;
+  if (preferredModel) return preferredModel;
+  const defaultModel = nextModels?.find((m) => m.isDefault);
+  return defaultModel?.id ?? nextModels?.[0]?.id ?? null;
+}
+
+function resolveDraftThinkingOptionId(
+  targetModelId: string | null,
+  targetModel: AgentModelDefinition | undefined,
+  thinkingByModel: Record<string, string> | undefined,
+): string | null {
+  const preferred = targetModelId ? thinkingByModel?.[targetModelId] : undefined;
+  if (preferred) return preferred;
+  return targetModel?.defaultThinkingOptionId ?? targetModel?.thinkingOptions?.[0]?.id ?? null;
+}
+
+function resolveDraftModeId(
+  preferredMode: string | undefined,
+  nextEntry: ProviderSnapshotEntry | null,
+): string | null {
+  if (preferredMode) return preferredMode;
+  return nextEntry?.defaultModeId ?? nextEntry?.modes?.[0]?.id ?? null;
+}
+
+export function buildStagedProviderSwitchDraft(input: {
+  nextProvider: string;
+  liveModeId?: string | null;
+  liveOptions?: ProviderOptions;
+  modelId: string;
+  snapshotEntries: readonly ProviderSnapshotEntry[] | undefined;
+  providerPreferences: FormPreferences["providerPreferences"];
+}) {
+  const { nextProvider, modelId, snapshotEntries, providerPreferences } = input;
+  const nextEntry = resolveProviderSnapshotEntry(snapshotEntries, nextProvider);
+  const nextModels = filterSelectableModels(nextEntry?.models ?? null);
+  const preferred = providerPreferences?.[nextProvider];
+  const targetModelId = resolveDraftTargetModelId(modelId, preferred?.model, nextModels);
+  const targetModel = nextModels?.find((m) => m.id === targetModelId);
+  const selection = {
+    provider: nextProvider,
+    model: targetModelId,
+    thinkingOptionId: resolveDraftThinkingOptionId(
+      targetModelId,
+      targetModel,
+      preferred?.thinkingByModel,
+    ),
+  };
+  if (nextEntry?.managedConnection) {
+    // Selecting another endpoint keeps the live mode and options instead of that alias's preferences.
+    return {
+      ...selection,
+      modeId: input.liveModeId ?? null,
+      providerOptions: { ...input.liveOptions },
+    };
+  }
+  return {
+    ...selection,
+    modeId: resolveDraftModeId(preferred?.mode, nextEntry),
+    remembered: preferred?.options ?? {},
   };
 }

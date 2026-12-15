@@ -53,10 +53,12 @@ import type {
   AgentMode,
   AgentModelDefinition,
   AgentProvider,
+  ProviderSnapshotEntry,
 } from "@getpaseo/protocol/agent-types";
 import type { AgentProviderDefinition } from "@getpaseo/protocol/provider-manifest";
 import {
   getAgentControlHintKey,
+  buildStagedProviderSwitchDraft,
   labelManagedConnectionEntry,
   resolveAgentModelSelection,
   resolveManagedTriggerLabel,
@@ -1080,6 +1082,25 @@ function useStagedOptionControls(input: {
   }, [draft, optionControls, shownOptions, setOption]);
 }
 
+function useLiveConnection(
+  serverId: string,
+  snapshotEntries: ProviderSnapshotEntry[] | undefined,
+  agent: AgentControlsSlice,
+) {
+  const agentProvider = agent?.provider;
+  const liveSnapshotEntry = useMemo(
+    () => resolveProviderSnapshotEntry(snapshotEntries, agentProvider),
+    [snapshotEntries, agentProvider],
+  );
+  const supportsNativeSwitch = useHostFeature(serverId, "nativeConnectionSwitch");
+  // The confirmed connection and model, even while a switch is staged; the staged one shows in the banner.
+  const managedTriggerLabel = useMemo(
+    () => resolveManagedTriggerLabel({ liveEntry: liveSnapshotEntry, agent }),
+    [agent, liveSnapshotEntry],
+  );
+  return { agentProvider, liveSnapshotEntry, supportsNativeSwitch, managedTriggerLabel };
+}
+
 function resolveActiveStagedSwitch(
   supportsProviderSwitching: boolean,
   rawStagedSwitch: SwitchDraft | null,
@@ -1089,73 +1110,6 @@ function resolveActiveStagedSwitch(
     return null;
   }
   return rawStagedSwitch.provider !== liveProvider ? rawStagedSwitch : null;
-}
-
-function resolveDraftTargetModelId(
-  modelId: string,
-  preferredModel: string | undefined,
-  nextModels: AgentModelDefinition[] | null,
-): string | null {
-  if (modelId) return modelId;
-  if (preferredModel) return preferredModel;
-  const defaultModel = nextModels?.find((m) => m.isDefault);
-  return defaultModel?.id ?? nextModels?.[0]?.id ?? null;
-}
-
-function resolveDraftThinkingOptionId(
-  targetModelId: string | null,
-  targetModel: AgentModelDefinition | undefined,
-  thinkingByModel: Record<string, string> | undefined,
-): string | null {
-  const preferred = targetModelId ? thinkingByModel?.[targetModelId] : undefined;
-  if (preferred) return preferred;
-  return targetModel?.defaultThinkingOptionId ?? targetModel?.thinkingOptions?.[0]?.id ?? null;
-}
-
-function resolveDraftModeId(
-  preferredMode: string | undefined,
-  nextEntry: ReturnType<typeof resolveProviderSnapshotEntry>,
-): string | null {
-  if (preferredMode) return preferredMode;
-  return nextEntry?.defaultModeId ?? nextEntry?.modes?.[0]?.id ?? null;
-}
-
-function buildStagedProviderSwitchDraft(input: {
-  nextProvider: string;
-  liveModeId?: string | null;
-  liveOptions?: ProviderOptions;
-  modelId: string;
-  snapshotEntries: ReturnType<typeof useProvidersSnapshot>["entries"];
-  providerPreferences: ReturnType<typeof useFormPreferences>["preferences"]["providerPreferences"];
-}) {
-  const { nextProvider, modelId, snapshotEntries, providerPreferences } = input;
-  const nextEntry = resolveProviderSnapshotEntry(snapshotEntries, nextProvider);
-  const nextModels = filterSelectableModels(nextEntry?.models ?? null);
-  const preferred = providerPreferences?.[nextProvider];
-  const targetModelId = resolveDraftTargetModelId(modelId, preferred?.model, nextModels);
-  const targetModel = nextModels?.find((m) => m.id === targetModelId);
-  const selection = {
-    provider: nextProvider,
-    model: targetModelId,
-    thinkingOptionId: resolveDraftThinkingOptionId(
-      targetModelId,
-      targetModel,
-      preferred?.thinkingByModel,
-    ),
-  };
-  if (nextEntry?.managedConnection) {
-    // Selecting another endpoint keeps the live mode and options instead of that alias's preferences.
-    return {
-      ...selection,
-      modeId: input.liveModeId ?? null,
-      providerOptions: { ...input.liveOptions },
-    };
-  }
-  return {
-    ...selection,
-    modeId: resolveDraftModeId(preferred?.mode, nextEntry),
-    remembered: preferred?.options ?? {},
-  };
 }
 
 function resolveAgentModelSelectionWithStagedSwitch(input: {
@@ -1249,17 +1203,8 @@ export const AgentControls = memo(function AgentControls({
     () => buildAgentProviderModels(effectiveProvider, models),
     [effectiveProvider, models],
   );
-  const agentProvider = agent?.provider;
-  const liveSnapshotEntry = useMemo(
-    () => resolveProviderSnapshotEntry(snapshotEntries, agentProvider),
-    [snapshotEntries, agentProvider],
-  );
-  const supportsNativeSwitch = useHostFeature(serverId, "nativeConnectionSwitch");
-  // The confirmed connection and model, even while a switch is staged; the staged one shows in the banner.
-  const managedTriggerLabel = useMemo(
-    () => resolveManagedTriggerLabel({ liveEntry: liveSnapshotEntry, agent }),
-    [agent, liveSnapshotEntry],
-  );
+  const { agentProvider, liveSnapshotEntry, supportsNativeSwitch, managedTriggerLabel } =
+    useLiveConnection(serverId, snapshotEntries, agent);
   const managed = managedTriggerLabel !== null;
   const { preferences, updatePreferences } = useFormPreferences(managed);
   const agentModelSelectorProviders = useMemo(() => {

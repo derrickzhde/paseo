@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderSnapshotEntry } from "@getpaseo/protocol/agent-types";
 import {
+  buildStagedProviderSwitchDraft,
   getFeatureHighlightColor,
   getAgentControlHintKey,
   labelManagedConnectionEntry,
@@ -49,6 +50,42 @@ describe("managed connection labels", () => {
       "Work (claude-work) · https://api.example.com",
     );
     expect(labelManagedConnectionEntry(nativeEntry)).toBe(nativeEntry);
+  });
+
+  it("stages a managed connection with the live mode and options as explicit settings", () => {
+    const draft = buildStagedProviderSwitchDraft({
+      nextProvider: "claude-work",
+      liveModeId: "acceptEdits",
+      liveOptions: { effort: "high" },
+      modelId: "",
+      snapshotEntries: [managedEntry, nativeEntry],
+      providerPreferences: { "claude-work": { mode: "plan", options: { effort: "low" } } },
+    });
+    expect(draft).toEqual({
+      provider: "claude-work",
+      model: "sonnet",
+      thinkingOptionId: null,
+      modeId: "acceptEdits",
+      providerOptions: { effort: "high" },
+    });
+  });
+
+  it("stages a direct provider with its preferences as remembered values only", () => {
+    const draft = buildStagedProviderSwitchDraft({
+      nextProvider: "claude",
+      liveModeId: "acceptEdits",
+      liveOptions: { effort: "high" },
+      modelId: "opus",
+      snapshotEntries: [managedEntry, nativeEntry],
+      providerPreferences: { claude: { mode: "plan", options: { effort: "low" } } },
+    });
+    expect(draft).toEqual({
+      provider: "claude",
+      model: "opus",
+      thinkingOptionId: null,
+      modeId: "plan",
+      remembered: { effort: "low" },
+    });
   });
 });
 
