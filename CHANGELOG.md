@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.21.5 - 2026-12-15
+## 0.21.6 - 2026-12-15
 
-- **Fork release integrating upstream v0.21.4:** Includes [upstream v0.21.4](https://github.com/getpaseo/paseo/releases/tag/v0.21.4). The fork 0.21.4 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.21.5:** Includes [upstream v0.21.5](https://github.com/getpaseo/paseo/releases/tag/v0.21.5). The fork 0.21.5 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 - **Switch API connections within a session:** Save Claude Code and Codex API endpoints on the host under **Add provider → API connections**, including over a desktop SSH connection. Start an agent from a connection's details page, the **Use API connection** Command Center action or the CLI, and switch between connections between turns while the original Claude session or Codex thread continues. Direct Claude Code and Codex login keep their own provider list, defaults and usage.
 - **Managed API usage sources:** Host administrators can add Sub2API, Codex-compatible gateway, OpenRouter and vm2api usage sources in the app or with `paseo usage source`. Keys stay in the host vault, each usage URL needs approval before credentials are sent, and a source linked through a connection's **Usage account** follows the agent's active connection in usage reports.
 
@@ -10,6 +10,19 @@
 
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **Thinking levels for Claude gateway models:** A model listed by an API-key gateway that this Claude Code version does not know offers the same thinking levels as a model you configure by hand.
+
+## 0.21.5 - 2026-12-15
+
+### Fixed
+
+- Fixed tall agent question cards scrolling the question text out of view by making the card scroll internally with **Dismiss** and **Submit** pinned ([#13461](https://github.com/getpaseo/paseo/pull/13461))
+- Fixed notices or plugin items arriving mid-stream splitting a streamed assistant reply into separate messages ([#13453](https://github.com/getpaseo/paseo/pull/13453) by [@Tong-bit-art](https://github.com/Tong-bit-art))
+- Fixed Claude Code sessions failing to start on older or org-managed Claude Code binaries (< 2.1.326) by running Paseo's built-in tools in-process and skipping configured external MCP servers with a warning ([#13361](https://github.com/getpaseo/paseo/pull/13361), [#13427](https://github.com/getpaseo/paseo/pull/13427))
+- Fixed OMP agents exiting mid-turn during long streamed replies by requesting delta-only message updates ([#13400](https://github.com/getpaseo/paseo/pull/13400) by [@LiebeLee](https://github.com/LiebeLee))
+- Fixed closing an idle OMP session stopping the shared OMP daemon and breaking transcript persistence for other OMP sessions ([#13404](https://github.com/getpaseo/paseo/pull/13404) by [@LiebeLee](https://github.com/LiebeLee))
+- Fixed plugin copy buttons failing on web UIs served over plain HTTP without the Clipboard API ([#13440](https://github.com/getpaseo/paseo/pull/13440) by [@superlikex](https://github.com/superlikex))
+- Fixed the **Installed** plugins tab showing English manifest descriptions instead of localized descriptions and ignoring localized text in search ([#13344](https://github.com/getpaseo/paseo/pull/13344) by [@sobamemil](https://github.com/sobamemil))
+- Removed the withdrawn Agoragentic entry from **Add provider** ([#13429](https://github.com/getpaseo/paseo/pull/13429))
 
 ## 0.21.4 - 2026-12-14
 

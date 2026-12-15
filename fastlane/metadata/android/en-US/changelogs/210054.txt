@@ -1,3 +1,5 @@
-- Fork release integrating upstream v0.21.4: Includes upstream v0.21.4. The fork 0.21.4 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
+Fixed
+- Fixed tall agent question cards scrolling the question text out of view by making the card scroll internally with Dismiss and Submit pinned
+- Fixed notices or plugin items arriving mid-stream splitting a streamed assistant reply into separate messages
 
 Full notes: https://paseo.sh/changelog
