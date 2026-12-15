@@ -1,3 +1,9 @@
-- Fork release integrating upstream v0.21.3: Includes upstream v0.21.3. The fork 0.21.3 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
+Improved
+- Started MCP-enabled Pi sessions in a single launch without a throwaway pre-probe process
+- Stopped re-reading unchanged schedule files on every scheduler tick
+
+Plugins
+- Fixed the model picker in plugin <AgentChat> views staying stuck on Loading... after the provider catalog loads
+- Fixed plugins failing with Unknown agent when appending timeline items to an unloaded agent after a daemon restart
 
 Full notes: https://paseo.sh/changelog

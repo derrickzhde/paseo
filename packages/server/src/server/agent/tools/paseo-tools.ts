@@ -2467,9 +2467,7 @@ function createToolCatalog(
           );
       }
       function formatQueuedResponse(receipt: AgentMessageReceipt) {
-        void receipt.dispatched.catch(() => {
-          rejectNotification();
-        });
+        notification?.followDispatch(receipt.dispatched);
         const guidance = callerAgentId ? receipt.guidance : TOP_LEVEL_QUEUED_PROMPT_GUIDANCE;
         return {
           content: [],
@@ -3315,7 +3313,7 @@ function createToolCatalog(
       {
         title: "Watch change request",
         description:
-          "Watch a pull request or merge request for check failures, passing checks, new comments, reviews, approvals, and closure. Returns the current state and sends future updates after your current turn.",
+          "Watch a pull request or merge request for check failures, passing checks, new comments, reviews, approvals, merge queue removals, and closure. Returns the current state and sends future updates after your current turn.",
         inputSchema,
         outputSchema: {
           url: z.string(),
