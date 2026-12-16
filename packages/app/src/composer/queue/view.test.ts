@@ -72,10 +72,6 @@ describe("presentQueue", () => {
     const [row] = present([item("a", { providerSwitch: { provider: "codex" } })]).rows;
 
     expect(row).toMatchObject({ switchLabel: "Switches to CODEX" });
-    expect(
-      present([item("b", { providerSwitch: { provider: "work", preserveNativeSession: true } })])
-        .rows[0]?.switchLabel,
-    ).toBe("WORK queued for the next turn");
   });
 
   it("names the agent that sent a message and does not offer Edit", () => {

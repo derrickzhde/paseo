@@ -1,19 +1,16 @@
-import { useMemo, useState, useCallback, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { AdaptiveModalSheet, SheetHeaderSubtitle } from "@/components/adaptive-modal-sheet";
 import { builtinSidebarNavLabelKey } from "@/sidebar-nav";
-import { Button } from "@/components/ui/button";
-import { useHostFeature } from "@/runtime/host-features";
-import { ProviderConnectionsSheet } from "@/provider-settings/internal/provider-connections-sheet";
-import { ManagedAgentUsage } from "./agent-usage";
+import { AgentUsage } from "./agent-usage";
 import { UsageOptions } from "./options";
-import { useFocusedConnectionUsage, useAgentUsage, type ConnectionUsage } from "./queries";
+import { useFocusedConnectionUsage, useHostReportsUsage } from "./queries";
 import { useHostUsageWithControls } from "./controls";
 import { getHostPickerLabel } from "@/components/hosts/host-picker";
 import {
-  useActiveServerId,
   hasHostChoice,
+  useActiveServerId,
   useUsageHostSelection,
   type UsageHostSelection,
 } from "./hosts";
@@ -33,10 +30,18 @@ export function UsageModal(props: UsageModalProps) {
   const { t } = useTranslation();
   const { serverId, connectedHosts, select } = useUsageHostSelection();
   const activeServerId = useActiveServerId();
-  const active = useFocusedConnectionUsage(activeServerId);
+  const active = useFocusedConnectionUsage(activeServerId === serverId ? serverId : null);
+  const canReport = useHostReportsUsage(serverId ?? "");
   const hostSelection = useMemo(
     () => (serverId ? { serverId, hosts: connectedHosts, onSelect: select } : undefined),
     [connectedHosts, serverId, select],
+  );
+  const options = useMemo(
+    () =>
+      serverId && active ? (
+        <UsageOptions key={serverId} serverId={serverId} hostSelection={hostSelection} />
+      ) : null,
+    [active, hostSelection, serverId],
   );
   if (!hostSelection || !serverId) {
     return (
@@ -45,100 +50,29 @@ export function UsageModal(props: UsageModalProps) {
       </UsageModalFrame>
     );
   }
-  if (active && activeServerId === serverId) {
+  if (active && canReport) {
+    const connection = t("providerUsage.currentConnection", { connection: active.connectionId });
+    const subtitle = hasHostChoice(hostSelection)
+      ? `${getHostPickerLabel(connectedHosts, serverId)} · ${connection}`
+      : connection;
     return (
-      <ConnectionUsageModal
-        key={serverId + ":" + active.agentId + ":" + active.connectionId}
-        {...props}
-        active={active}
-        hostSelection={hostSelection}
-      />
+      <UsageModalFrame {...props} actions={options} subtitle={subtitle}>
+        <View
+          key={`${serverId}:${active.agentId}:${active.connectionId}`}
+          testID={`usage-host-${serverId}`}
+        >
+          <AgentUsage serverId={serverId} agentId={active.agentId} refreshable standalone />
+        </View>
+      </UsageModalFrame>
     );
   }
-  return (
-    <HostUsageModal
-      {...props}
-      hostSelection={hostSelection}
-      returnHost={active ? activeServerId : null}
-    />
-  );
-}
-
-function ConnectionUsageModal({
-  active,
-  hostSelection,
-  ...props
-}: UsageModalProps & { active: ConnectionUsage; hostSelection: UsageHostSelection }) {
-  const { t } = useTranslation();
-  const { serverId } = hostSelection;
-  const view = useAgentUsage(serverId, active.agentId);
-  const canManage = useHostFeature(serverId, "providerConnections");
-  const canLink = useHostFeature(serverId, "managedUsageSources");
-  const [page, setPage] = useState<"accounts" | "details" | null>(null);
-  const close = useCallback(() => setPage(null), []);
-  const link = view.kind === "unlinked" && canLink;
-  const manage = useCallback(() => setPage(link ? "accounts" : "details"), [link]);
-  const reports = view.kind === "ready" ? view.reports : undefined;
-  const options = useMemo(
-    () => (
-      <UsageOptions
-        key={serverId}
-        serverId={serverId}
-        hostSelection={hostSelection}
-        reports={reports}
-      />
-    ),
-    [hostSelection, serverId, reports],
-  );
-  if (page && canManage && !active.checking && props.visible)
-    return (
-      <ProviderConnectionsSheet
-        serverId={serverId}
-        initialPage={page}
-        initialConnectionId={active.connectionId}
-        onLaunch={props.onClose}
-        onClose={close}
-        visible
-      />
-    );
-  return (
-    <UsageModalFrame
-      {...props}
-      actions={options}
-      subtitle={getHostPickerLabel(hostSelection.hosts, serverId)}
-    >
-      <View testID={`usage-host-${serverId}`}>
-        <ManagedAgentUsage
-          serverId={serverId}
-          agentId={active.agentId}
-          connectionId={active.connectionId}
-          view={view}
-          standalone
-          refreshable
-        />
-        {canManage && !active.checking ? (
-          <Button
-            variant={link ? "default" : "ghost"}
-            onPress={manage}
-            testID="usage-manage-connection"
-          >
-            {t(link ? "providerUsage.linkAccount" : "providerUsage.manageConnection")}
-          </Button>
-        ) : null}
-      </View>
-    </UsageModalFrame>
-  );
+  return <HostUsageModal {...props} hostSelection={hostSelection} />;
 }
 
 function HostUsageModal({
   hostSelection,
-  returnHost,
   ...props
-}: UsageModalProps & { hostSelection: UsageHostSelection; returnHost: string | null }) {
-  const { t } = useTranslation();
-  const back = useCallback(() => {
-    if (returnHost) hostSelection.onSelect(returnHost);
-  }, [hostSelection, returnHost]);
+}: UsageModalProps & { hostSelection: UsageHostSelection }) {
   const { serverId } = hostSelection;
   const { view, display, refresh, controls, openOptions } = useHostUsageWithControls(hostSelection);
   const hostLabel = hasHostChoice(hostSelection)
@@ -150,13 +84,6 @@ function HostUsageModal({
         host's cards. The frame is not keyed: remounting it would dismiss a compact sheet, and Usage
         with it. */}
       <View key={serverId} testID={`usage-host-${serverId}`}>
-        {returnHost && hostSelection.hosts.some((host) => host.serverId === returnHost) ? (
-          <Button variant="ghost" onPress={back}>
-            {t("providerUsage.returnHost", {
-              name: getHostPickerLabel(hostSelection.hosts, returnHost),
-            })}
-          </Button>
-        ) : null}
         <UsageBody
           serverId={serverId}
           view={view}

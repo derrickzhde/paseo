@@ -2,23 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { useQueryClient } from "@tanstack/react-query";
-import { useFetchQuery } from "@/data/query";
-import { useHostFeature } from "@/runtime/host-features";
-import { ApiSourcesPage } from "@/usage/api-sources";
-import {
-  AccountReport,
-  ConnectionDetails,
-  ConnectionWorkspaces,
-  PROVIDER_LABEL,
-} from "./connection-details";
-import {
-  AdaptiveModalSheet,
-  SheetHeaderSubtitle,
-  type SheetHeader,
-  type SheetKeyboard,
-} from "@/components/adaptive-modal-sheet";
+import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import {
   SettingsAddRow,
   SettingsCard,
@@ -30,19 +14,14 @@ import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox";
 import { Field, FormTextInput, type FormTextInputProps } from "@/components/ui/form-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
+import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { confirmDialog } from "@/utils/confirm-dialog";
-import type {
-  ManagedUsageSource,
-  ProviderConnection,
-  ProviderConnectionAction,
-} from "@getpaseo/protocol/messages";
+import type { ProviderConnection, ProviderConnectionAction } from "@getpaseo/protocol/messages";
 import {
   buildCreateAction,
   buildUpdateAction,
   connectionErrorKey,
   defaultAuthFor,
-  suggestConnectionId,
   validateConnectionForm,
   type ConnectionAuth,
   type ConnectionDraft,
@@ -53,17 +32,11 @@ import {
 } from "./connection-form";
 import { OVERLAY_SHEET_FRAME, type ProviderSheetFrame } from "./sheet-frame";
 
-type ConnectionPage =
-  | "list"
-  | "details"
-  | "form"
-  | "workspaces"
-  | "accounts"
-  | "addAccount"
-  | "report";
+type ConnectionView = { kind: "list" } | { kind: "form"; editing: ProviderConnection | null };
 type FailureKey = "settings.providerConnections.error" | "settings.providerConnections.testFailed";
 type TextField = "label" | "id" | "baseUrl" | "models" | "apiKey";
 
+const PROVIDER_LABEL: Record<ConnectionProvider, string> = { claude: "Claude", codex: "Codex" };
 const PROVIDER_OPTIONS = (["claude", "codex"] as const).map((value) => ({
   value,
   label: PROVIDER_LABEL[value],
@@ -112,19 +85,11 @@ export function ProviderConnectionsSheet({
   visible,
   onClose,
   frame = OVERLAY_SHEET_FRAME,
-  initialConnectionId,
-  onLaunch,
-  initialPage = "list",
-  onReturn,
 }: {
   serverId: string;
   visible: boolean;
   onClose: () => void;
   frame?: ProviderSheetFrame;
-  initialConnectionId?: string;
-  onLaunch?: () => void;
-  initialPage?: "accounts" | "details" | "list";
-  onReturn?: () => void;
 }) {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
@@ -133,56 +98,36 @@ export function ProviderConnectionsSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [view, setView] = useState<ConnectionView>({ kind: "list" });
   const [draft, setDraft] = useState<ConnectionDraft>(EMPTY_DRAFT);
+  // Changes each time a form opens, so the whole form remounts with fresh input values.
+  const [formKey, setFormKey] = useState(0);
   const [attempted, setAttempted] = useState(false);
-  const accountFeature = useHostFeature(serverId, "managedUsageSources");
-  const linkFeature = useHostFeature(serverId, "usageConnectionLinks");
-  const supportsAccounts = accountFeature && linkFeature;
-  const queryClient = useQueryClient();
-  const accountsKey = useMemo(() => ["managed-usage-accounts", serverId] as const, [serverId]);
-  const accounts = useFetchQuery({
-    queryKey: accountsKey,
-    staleTimeMs: 0,
-    enabled: visible && !!client && supportsAccounts,
-    queryFn: async () => {
-      if (!client) throw new Error("Disconnected");
-      return client.manageUsageSources({ kind: "list" });
-    },
-    dataShape: "value",
-    gcTime: 0,
-    retry: false,
-  });
-  const hosts = useHosts();
-  const host = hosts.find((h) => h.serverId === serverId)?.label ?? serverId;
-  const [selectedId, setSelectedId] = useState(initialConnectionId);
-  const selected = connections.find((item) => item.id === selectedId) ?? null;
-  const account = accounts.data?.sources.find(
-    (source) => selected && source.connectionIds?.includes(selected.id),
-  );
-  const [page, setPage] = useState<ConnectionPage>(initialPage);
-  const [report, setReport] = useState<ManagedUsageSource | null>(null);
-  const [idEdited, setIdEdited] = useState(false);
+  // Bumped when the sheet closes; answers from an earlier opening are dropped.
   const sessionRef = useRef(0);
+  // Only the latest request may update the sheet.
   const requestRef = useRef(0);
 
   const run = useCallback(
     async (action: ProviderConnectionAction, failure: FailureKey) => {
       if (!client) return null;
+      const session = sessionRef.current;
       const request = ++requestRef.current;
+      const isCurrent = () => session === sessionRef.current && request === requestRef.current;
       setBusy(true);
       setError(null);
       setNotice(null);
       try {
         const result = await client.manageProviderConnections(action);
-        if (request !== requestRef.current) return null;
+        if (!isCurrent()) return null;
         setConnections(result.connections);
         setStorage(result.storage);
         return result;
       } catch (cause) {
-        if (request === requestRef.current) setError(t(connectionErrorKey(cause) ?? failure));
+        if (isCurrent()) setError(t(connectionErrorKey(cause) ?? failure));
         return null;
       } finally {
-        if (request === requestRef.current) setBusy(false);
+        if (isCurrent()) setBusy(false);
       }
     },
     [client, t],
@@ -190,103 +135,45 @@ export function ProviderConnectionsSheet({
 
   useEffect(() => {
     if (visible && client) void run({ kind: "list" }, "settings.providerConnections.error");
-    return () => {
-      sessionRef.current += 1;
-      requestRef.current += 1;
-    };
   }, [visible, client, run]);
 
-  const navigate = useCallback((next: ConnectionPage) => {
+  const closeSheet = useCallback(() => {
     sessionRef.current += 1;
     requestRef.current += 1;
+    setConnections([]);
+    setStorage(null);
     setBusy(false);
+    setError(null);
+    setNotice(null);
     setDraft(EMPTY_DRAFT);
+    setView({ kind: "list" });
+    setAttempted(false);
+    onClose();
+  }, [onClose]);
+
+  const openForm = useCallback((editing: ProviderConnection | null) => {
+    setDraft(editing ? draftFrom(editing) : EMPTY_DRAFT);
+    setFormKey((key) => key + 1);
     setAttempted(false);
     setError(null);
     setNotice(null);
-    setPage(next);
-    if (next === "list") setSelectedId(undefined);
+    setView({ kind: "form", editing });
   }, []);
-  const closeSheet = useCallback(() => {
-    navigate("list");
-    onClose();
-  }, [navigate, onClose]);
-  const back = useCallback(() => {
-    if (page === initialPage && (!initialConnectionId || initialConnectionId === selectedId)) {
-      if (onReturn) onReturn();
-      else closeSheet();
-      return;
-    }
-    if (page === "addAccount" || (page === "report" && !selectedId)) {
-      navigate("accounts");
-      return;
-    }
-    if (page === "details" || !selectedId) {
-      navigate("list");
-      return;
-    }
-    navigate("details");
-  }, [page, initialPage, initialConnectionId, selectedId, closeSheet, navigate, onReturn]);
-  const openDetails = useCallback(
-    (connection: ProviderConnection) => {
-      setSelectedId(connection.id);
-      navigate("details");
-    },
-    [navigate],
+  const openCreate = useCallback(() => openForm(null), [openForm]);
+  const openEdit = useCallback(
+    (connection: ProviderConnection) => openForm(connection),
+    [openForm],
   );
-  const openForm = useCallback(() => {
-    navigate("form");
-    setIdEdited(false);
-    setDraft(selected ? draftFrom(selected) : EMPTY_DRAFT);
-  }, [navigate, selected]);
-  const openAccounts = useCallback(() => {
-    if (accounts.error) void accounts.refetch();
-    navigate("accounts");
-  }, [accounts, navigate]);
-  const addAccount = useCallback(() => navigate("addAccount"), [navigate]);
-  const openWorkspaces = useCallback(() => navigate("workspaces"), [navigate]);
-  const openReport = useCallback(
-    (source: ManagedUsageSource) => {
-      setReport(source);
-      navigate("report");
-    },
-    [navigate],
-  );
-  const onAccountsChange = useCallback(
-    (sources: ManagedUsageSource[], done: boolean) => {
-      if (!accounts.data) return;
-      queryClient.setQueryData(accountsKey, { ...accounts.data, sources });
-      void queryClient.resetQueries({ queryKey: ["usage", serverId, "connection"] });
-      if (!done) return;
-      if (!selectedId) {
-        navigate("accounts");
-        return;
-      }
-      if (initialPage === "accounts") closeSheet();
-      else navigate("details");
-    },
-    [
-      accounts.data,
-      accountsKey,
-      closeSheet,
-      initialPage,
-      navigate,
-      queryClient,
-      selectedId,
-      serverId,
-    ],
-  );
-
+  const backToList = useCallback(() => {
+    setAttempted(false);
+    setError(null);
+    setNotice(null);
+    setDraft(EMPTY_DRAFT);
+    setView({ kind: "list" });
+  }, []);
   const changeText = useCallback(
-    (field: TextField, text: string) => {
-      if (field === "id") setIdEdited(true);
-      setDraft((current) => {
-        const next = { ...current, [field]: text };
-        if (field === "label" && !selected && !idEdited) next.id = suggestConnectionId(text);
-        return next;
-      });
-    },
-    [selected, idEdited],
+    (field: TextField, text: string) => setDraft((current) => ({ ...current, [field]: text })),
+    [],
   );
   const selectProvider = useCallback(
     (provider: ConnectionProvider) =>
@@ -301,204 +188,97 @@ export function ProviderConnectionsSheet({
     () => setDraft((current) => ({ ...current, allowPrivateFile: !current.allowPrivateFile })),
     [],
   );
-  const errors = validateConnectionForm(draft, {
-    editing: !!selected,
-    existingIds: connections.map((c) => c.id),
-    storage,
-  });
+
+  const editing = view.kind === "form" ? view.editing : null;
+  const errors = useMemo(
+    () =>
+      validateConnectionForm(draft, {
+        editing: editing !== null,
+        existingIds: connections.map((connection) => connection.id),
+        storage,
+      }),
+    [draft, editing, connections, storage],
+  );
 
   const save = useCallback(async () => {
     setAttempted(true);
     if (Object.keys(errors).length > 0 || busy) return;
     const result = await run(
-      selected ? buildUpdateAction(draft, selected) : buildCreateAction(draft),
+      editing ? buildUpdateAction(draft, editing) : buildCreateAction(draft),
       "settings.providerConnections.error",
     );
     if (!result) return;
-    setSelectedId(draft.id);
-    navigate("details");
+    setDraft(EMPTY_DRAFT);
+    setView({ kind: "list" });
+    setAttempted(false);
     setNotice(t("settings.providerConnections.saved"));
-  }, [busy, draft, selected, errors, run, t, navigate]);
+  }, [busy, draft, editing, errors, run, t]);
 
-  const onTest = useCallback(async () => {
-    if (!selected) return;
-    const result = await run(
-      { kind: "test", id: selected.id },
-      "settings.providerConnections.testFailed",
-    );
-    if (result)
-      setNotice(t("settings.providerConnections.testOk", { models: result.modelIds?.length ?? 0 }));
-  }, [selected, run, t]);
+  const test = useCallback(
+    async (connection: ProviderConnection) => {
+      const result = await run(
+        { kind: "test", id: connection.id },
+        "settings.providerConnections.testFailed",
+      );
+      if (result) {
+        setNotice(
+          t("settings.providerConnections.testOk", { models: result.modelIds?.length ?? 0 }),
+        );
+      }
+    },
+    [run, t],
+  );
 
-  const onRemove = useCallback(async () => {
-    if (!selected) return;
-    const session = sessionRef.current;
-    const confirmed = await confirmDialog({
-      title: t("settings.providerConnections.removeTitle", { label: selected.label }),
-      message: t("settings.providerConnections.removeMessage"),
-      confirmLabel: t("settings.providerConnections.remove"),
-      cancelLabel: t("common.actions.cancel"),
-      destructive: true,
-    });
-    if (!confirmed || session !== sessionRef.current) return;
-    const result = await run(
-      { kind: "remove", id: selected.id, revision: selected.revision },
-      "settings.providerConnections.error",
-    );
-    if (!result) return;
-    if (initialConnectionId) {
-      closeSheet();
-      return;
-    }
-    navigate("list");
-    setNotice(t("settings.providerConnections.removed"));
-  }, [selected, initialConnectionId, closeSheet, run, navigate, t]);
+  const remove = useCallback(
+    async (connection: ProviderConnection) => {
+      const session = sessionRef.current;
+      const confirmed = await confirmDialog({
+        title: t("settings.providerConnections.removeTitle", { label: connection.label }),
+        message: t("settings.providerConnections.removeMessage"),
+        confirmLabel: t("settings.providerConnections.remove"),
+        cancelLabel: t("common.actions.cancel"),
+        destructive: true,
+      });
+      if (!confirmed || session !== sessionRef.current) return;
+      const result = await run(
+        { kind: "remove", id: connection.id, revision: connection.revision },
+        "settings.providerConnections.error",
+      );
+      if (!result) return;
+      setDraft(EMPTY_DRAFT);
+      setView({ kind: "list" });
+      setNotice(t("settings.providerConnections.removed"));
+    },
+    [run, t],
+  );
 
-  const title = connectionPageTitle(page, selected, report, t);
-  const subtitle = selected && page !== "details" ? selected.label + " · " + host : host;
+  const onSave = useCallback(() => void save(), [save]);
+  const onTest = useCallback(() => {
+    if (editing) void test(editing);
+  }, [editing, test]);
+  const onRemove = useCallback(() => {
+    if (editing) void remove(editing);
+  }, [editing, remove]);
+
+  const onBack = view.kind === "form" ? backToList : closeSheet;
+  const showBack = view.kind === "form" || frame.returns;
   const header = useMemo<SheetHeader>(
     () => ({
-      title,
-      subtitle: <SheetHeaderSubtitle text={subtitle} />,
-      back: { onPress: back, accessibilityLabel: t("common.back") },
+      title: t("settings.providerConnections.title"),
+      back: showBack ? { onPress: onBack, accessibilityLabel: t("common.back") } : undefined,
     }),
-    [title, subtitle, back, t],
-  );
-  const retry = useCallback(() => {
-    if (!storage) void run({ kind: "list" }, "settings.providerConnections.error");
-    else void accounts.refetch();
-  }, [accounts, storage, run]);
-
-  const afterLaunch = onLaunch ?? closeSheet;
-  const keyboard = useMemo<SheetKeyboard>(
-    () => ({
-      keys: ["Escape"],
-      onKeyDown: (event) => {
-        if (event.key !== "Escape") return false;
-        back();
-        return true;
-      },
-    }),
-    [back],
+    [onBack, showBack, t],
   );
 
-  function content() {
-    if (error && !storage)
-      return (
-        <Button variant="outline" onPress={retry}>
-          {t("common.actions.retry")}
-        </Button>
-      );
-    if (!storage) return <Text style={styles.hint}>{t("common.loading")}</Text>;
-    if (selectedId && !selected)
-      return (
-        <Alert variant="error" description={t("settings.providerConnections.errors.changed")} />
-      );
-    switch (page) {
-      case "list":
-        return (
-          <>
-            <ConnectionList connections={connections} onOpen={openDetails} onAdd={openForm} />
-            {supportsAccounts ? (
-              <SettingsCard>
-                <SettingsDetailRow
-                  label={t("providerUsage.apiSources")}
-                  onPress={openAccounts}
-                  testID="provider-usage-accounts"
-                />
-              </SettingsCard>
-            ) : null}
-          </>
-        );
-      case "details":
-        return (
-          selected && (
-            <ConnectionDetails
-              serverId={serverId}
-              connection={selected}
-              account={account}
-              supportsAccounts={supportsAccounts}
-              loading={accounts.isLoading}
-              failed={!!accounts.error}
-              busy={busy}
-              onEdit={openForm}
-              onChoose={openAccounts}
-              onView={openReport}
-              onTest={onTest}
-              onRemove={onRemove}
-              onClose={afterLaunch}
-              onWorkspace={openWorkspaces}
-            />
-          )
-        );
-      case "workspaces":
-        return (
-          selected && (
-            <ConnectionWorkspaces serverId={serverId} connection={selected} onClose={afterLaunch} />
-          )
-        );
-      case "form":
-        return (
-          <ConnectionForm
-            draft={draft}
-            editing={selected}
-            storage={storage}
-            errors={errors}
-            attempted={attempted}
-            busy={busy}
-            canAct={!!client}
-            onChangeText={changeText}
-            onSelectProvider={selectProvider}
-            onSelectAuth={selectAuth}
-            onTogglePrivateFile={togglePrivateFile}
-            onSave={save}
-            onBack={back}
-          />
-        );
-      case "report":
-        return report && <AccountReport serverId={serverId} source={report} />;
-      case "addAccount":
-      case "accounts":
-        if (!supportsAccounts)
-          return <Text style={styles.hint}>{t("providerUsage.updateHost")}</Text>;
-        if (accounts.error)
-          return (
-            <>
-              <Alert variant="error" description={t("providerUsage.apiSourcesError")} />
-              <Button variant="outline" onPress={retry}>
-                {t("common.actions.retry")}
-              </Button>
-            </>
-          );
-        if (!accounts.data) return <Text style={styles.hint}>{t("common.loading")}</Text>;
-        return (
-          <ApiSourcesPage
-            key={page + ":" + selectedId}
-            serverId={serverId}
-            sources={accounts.data.sources}
-            storage={accounts.data.storage}
-            connections={connections}
-            connection={selected}
-            adding={page === "addAccount"}
-            onAdd={addAccount}
-            onBack={back}
-            onChange={onAccountsChange}
-            onView={openReport}
-          />
-        );
-    }
-  }
   return (
     <AdaptiveModalSheet
       header={header}
       visible={visible}
       onClose={closeSheet}
-      showCloseButton
-      desktopMaxWidth={frame.desktopMaxWidth ?? 560}
+      showCloseButton={!frame.returns}
+      desktopMaxWidth={frame.desktopMaxWidth}
       desktopHeight={frame.desktopHeight}
       snapPoints={frame.snapPoints}
-      pageKey={page}
-      keyboard={keyboard}
       testID="provider-connections-sheet"
     >
       <View style={styles.content}>
@@ -508,42 +288,48 @@ export function ProviderConnectionsSheet({
         {notice ? (
           <Alert variant="success" description={notice} testID="provider-connections-notice" />
         ) : null}
-        {content()}
+        {view.kind === "list" ? (
+          <ConnectionList
+            connections={connections}
+            empty={storage !== null && connections.length === 0}
+            loading={storage === null && busy}
+            onOpen={openEdit}
+            onAdd={openCreate}
+          />
+        ) : (
+          <ConnectionForm
+            key={formKey}
+            draft={draft}
+            editing={editing}
+            storage={storage}
+            errors={errors}
+            attempted={attempted}
+            busy={busy}
+            canAct={client !== null && storage !== null}
+            onChangeText={changeText}
+            onSelectProvider={selectProvider}
+            onSelectAuth={selectAuth}
+            onTogglePrivateFile={togglePrivateFile}
+            onSave={onSave}
+            onTest={onTest}
+            onRemove={onRemove}
+          />
+        )}
       </View>
     </AdaptiveModalSheet>
   );
 }
 
-function connectionPageTitle(
-  page: ConnectionPage,
-  connection: ProviderConnection | null,
-  report: ManagedUsageSource | null,
-  t: TFunction,
-) {
-  switch (page) {
-    case "form":
-      return t(
-        connection ? "settings.providerConnections.edit" : "settings.providerConnections.add",
-      );
-    case "accounts":
-      return t(connection ? "providerUsage.accountTitle" : "providerUsage.apiSources");
-    case "addAccount":
-      return t("providerUsage.accountsAdd");
-    case "report":
-      return report?.label ?? t("providerUsage.accountsView");
-    case "workspaces":
-      return t("shell.commandCenter.newAgent");
-    default:
-      return connection?.label ?? t("settings.providerConnections.title");
-  }
-}
-
 function ConnectionList({
   connections,
+  empty,
+  loading,
   onOpen,
   onAdd,
 }: {
   connections: ProviderConnection[];
+  empty: boolean;
+  loading: boolean;
   onOpen: (connection: ProviderConnection) => void;
   onAdd: () => void;
 }) {
@@ -553,13 +339,14 @@ function ConnectionList({
       {connections.map((connection) => (
         <ConnectionRow key={connection.id} connection={connection} onOpen={onOpen} />
       ))}
-      <SettingsAddRow
-        label={t("settings.providerConnections.add")}
-        onPress={onAdd}
-        testID="provider-connections-add"
-      />
-      {connections.length === 0 ? (
-        <SettingsRow label={t("settings.providerConnections.empty")} />
+      {empty ? <SettingsRow label={t("settings.providerConnections.empty")} /> : null}
+      {loading ? <SettingsRow label={t("settings.providerConnections.loading")} /> : null}
+      {!loading && (empty || connections.length > 0) ? (
+        <SettingsAddRow
+          label={t("settings.providerConnections.add")}
+          onPress={onAdd}
+          testID="provider-connections-add"
+        />
       ) : null}
     </SettingsCard>
   );
@@ -607,7 +394,6 @@ function DraftInput({
       {...inputProps}
       initialValue={value}
       onChangeText={handleChange}
-      testID={`provider-connection-field-${field}`}
       accessibilityLabel={label}
       invalid={invalid}
     />
@@ -627,7 +413,8 @@ function ConnectionForm({
   onSelectAuth,
   onTogglePrivateFile,
   onSave,
-  onBack,
+  onTest,
+  onRemove,
 }: {
   draft: ConnectionDraft;
   editing: ProviderConnection | null;
@@ -641,11 +428,10 @@ function ConnectionForm({
   onSelectAuth: (auth: ConnectionAuth) => void;
   onTogglePrivateFile: () => void;
   onSave: () => void;
-  onBack: () => void;
+  onTest: () => void;
+  onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const [replacing, setReplacing] = useState(false);
-  const replaceKey = useCallback(() => setReplacing(true), []);
   const authOptions = useMemo(
     () => [
       { value: "api-key" as const, label: t("settings.providerConnections.authApiKey") },
@@ -687,42 +473,13 @@ function ConnectionForm({
           </Field>
         </>
       ) : (
-        <Field label={t("settings.providerConnections.provider")}>
-          <SegmentedControl
-            options={PROVIDER_OPTIONS}
-            value={draft.provider}
-            onValueChange={onSelectProvider}
-            fill
-          />
-        </Field>
-      )}
-      <Field label={t("settings.providerConnections.label")} error={labelError}>
-        <DraftInput
-          field="label"
-          label={t("settings.providerConnections.label")}
-          value={draft.label}
-          invalid={labelError !== null}
-          onChangeText={onChangeText}
-        />
-      </Field>
-      {!editing ? (
         <>
-          <Field
-            label={t("settings.providerConnections.url")}
-            hint={t(
-              draft.provider === "codex"
-                ? "settings.providerConnections.codexUrl"
-                : "settings.providerConnections.claudeUrl",
-            )}
-            error={urlError}
-          >
-            <DraftInput
-              {...URL_INPUT}
-              field="baseUrl"
-              label={t("settings.providerConnections.url")}
-              value={draft.baseUrl}
-              invalid={urlError !== null}
-              onChangeText={onChangeText}
+          <Field label={t("settings.providerConnections.provider")}>
+            <SegmentedControl
+              options={PROVIDER_OPTIONS}
+              value={draft.provider}
+              onValueChange={onSelectProvider}
+              fill
             />
           </Field>
           {draft.provider === "claude" ? (
@@ -735,8 +492,45 @@ function ConnectionForm({
               />
             </Field>
           ) : null}
+          <Field
+            label={t("settings.providerConnections.id")}
+            hint={t("settings.providerConnections.idHint")}
+            error={idError}
+          >
+            <DraftInput
+              {...PLAIN_INPUT}
+              field="id"
+              label={t("settings.providerConnections.id")}
+              value={draft.id}
+              invalid={idError !== null}
+              onChangeText={onChangeText}
+            />
+          </Field>
+          <Field
+            label={t("settings.providerConnections.url")}
+            hint={t("settings.providerConnections.urlHint")}
+            error={urlError}
+          >
+            <DraftInput
+              {...URL_INPUT}
+              field="baseUrl"
+              label={t("settings.providerConnections.url")}
+              value={draft.baseUrl}
+              invalid={urlError !== null}
+              onChangeText={onChangeText}
+            />
+          </Field>
         </>
-      ) : null}
+      )}
+      <Field label={t("settings.providerConnections.label")} error={labelError}>
+        <DraftInput
+          field="label"
+          label={t("settings.providerConnections.label")}
+          value={draft.label}
+          invalid={labelError !== null}
+          onChangeText={onChangeText}
+        />
+      </Field>
       <Field
         label={t("settings.providerConnections.models")}
         hint={t(
@@ -755,51 +549,24 @@ function ConnectionForm({
           onChangeText={onChangeText}
         />
       </Field>
-      {editing && !replacing ? (
-        <Button variant="outline" onPress={replaceKey} testID="provider-connection-replace">
-          {t("settings.providerConnections.replace")}
-        </Button>
-      ) : (
-        <>
-          {" "}
-          <Field
-            label={t("settings.providerConnections.apiKey")}
-            hint={t(
-              editing
-                ? "settings.providerConnections.keepKeyHint"
-                : "settings.providerConnections.apiKeyHint",
-            )}
-            error={keyError}
-          >
-            <DraftInput
-              {...KEY_INPUT}
-              field="apiKey"
-              label={t("settings.providerConnections.apiKey")}
-              value={draft.apiKey}
-              invalid={keyError !== null}
-              onChangeText={onChangeText}
-            />
-          </Field>
-          <Text style={styles.hint}>{t("settings.providerConnections.spend")}</Text>
-        </>
-      )}
-      {!editing ? (
-        <Field
-          label={t("settings.providerConnections.id")}
-          hint={t("settings.providerConnections.idHint")}
-          error={idError}
-        >
-          <DraftInput
-            key={draft.label}
-            {...PLAIN_INPUT}
-            field="id"
-            label={t("settings.providerConnections.id")}
-            value={draft.id}
-            invalid={idError !== null}
-            onChangeText={onChangeText}
-          />
-        </Field>
-      ) : null}
+      <Field
+        label={t("settings.providerConnections.apiKey")}
+        hint={t(
+          editing
+            ? "settings.providerConnections.keepKeyHint"
+            : "settings.providerConnections.apiKeyHint",
+        )}
+        error={keyError}
+      >
+        <DraftInput
+          {...KEY_INPUT}
+          field="apiKey"
+          label={t("settings.providerConnections.apiKey")}
+          value={draft.apiKey}
+          invalid={keyError !== null}
+          onChangeText={onChangeText}
+        />
+      </Field>
       {showPrivateFile ? (
         <>
           <Alert
@@ -827,15 +594,31 @@ function ConnectionForm({
       >
         {t("settings.providerConnections.save")}
       </Button>
-      <Button variant="ghost" disabled={busy} onPress={onBack}>
-        {t("common.actions.cancel")}
-      </Button>
+      {editing ? (
+        <>
+          <Button
+            variant="outline"
+            disabled={busy || !canAct}
+            onPress={onTest}
+            testID="provider-connection-test"
+          >
+            {t("settings.providerConnections.test")}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={busy || !canAct}
+            onPress={onRemove}
+            testID="provider-connection-remove"
+          >
+            {t("settings.providerConnections.remove")}
+          </Button>
+        </>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
-  hint: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   content: { gap: theme.spacing[4] },
   checkRow: {
     flexDirection: "row",

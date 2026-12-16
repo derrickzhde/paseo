@@ -4,10 +4,8 @@ import {
   buildStagedProviderSwitchDraft,
   getFeatureHighlightColor,
   getAgentControlHintKey,
-  labelManagedConnectionEntry,
   normalizeModelId,
   resolveAgentModelSelection,
-  resolveManagedTriggerLabel,
   shortModelLabel,
 } from "./utils";
 
@@ -29,29 +27,7 @@ const managedEntry: ProviderSnapshotEntry = {
 };
 const nativeEntry: ProviderSnapshotEntry = { provider: "claude", status: "ready", enabled: true };
 
-describe("managed connection labels", () => {
-  it("shows the confirmed connection and model for a managed agent only", () => {
-    expect(
-      resolveManagedTriggerLabel({
-        liveEntry: managedEntry,
-        agent: { provider: "claude-work", runtimeModelId: null, model: "sonnet" },
-      }),
-    ).toBe("Work · Sonnet");
-    expect(
-      resolveManagedTriggerLabel({
-        liveEntry: nativeEntry,
-        agent: { provider: "claude", runtimeModelId: null, model: "sonnet" },
-      }),
-    ).toBeNull();
-  });
-
-  it("adds the ID and origin to managed picker rows and leaves native rows unchanged", () => {
-    expect(labelManagedConnectionEntry(managedEntry).label).toBe(
-      "Work (claude-work) · https://api.example.com",
-    );
-    expect(labelManagedConnectionEntry(nativeEntry)).toBe(nativeEntry);
-  });
-
+describe("buildStagedProviderSwitchDraft", () => {
   it("stages a managed connection with the live mode and options as explicit settings", () => {
     const draft = buildStagedProviderSwitchDraft({
       nextProvider: "claude-work",

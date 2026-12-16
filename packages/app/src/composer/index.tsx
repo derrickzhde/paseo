@@ -1283,13 +1283,6 @@ function ComposerContentImpl({
   const stagedProviderLabel = stagedSwitch
     ? resolveProviderLabel(stagedSwitch.provider, providerSnapshotEntries)
     : null;
-  const liveManagedConnection = providerSnapshotEntries?.find(
-    (entry) => entry.provider === agentState.provider,
-  )?.managedConnection;
-  const stagedManagedConnection = stagedSwitch
-    ? providerSnapshotEntries?.find((entry) => entry.provider === stagedSwitch.provider)
-        ?.managedConnection
-    : undefined;
   const providerLabel = useCallback(
     (provider: string) => resolveProviderLabel(provider, providerSnapshotEntries),
     [providerSnapshotEntries],
@@ -2586,28 +2579,11 @@ function ComposerContentImpl({
 
   const stagedSwitchBannerNode = useMemo(() => {
     if (!stagedSwitch || !stagedProviderLabel || isStagedSwitchInFlight) return null;
-    let message: string;
-    if (stagedManagedConnection && liveManagedConnection) {
-      message = t("composer.providerSwitch.nextConnection", {
-        from: providerLabel(agentState.provider ?? ""),
-        to: stagedProviderLabel,
-      });
-    } else if (isAgentRunning) {
-      message = t("composer.providerSwitch.switchingAfterTurn", { provider: stagedProviderLabel });
-    } else {
-      message = t("composer.providerSwitch.switchingNextMessage", {
-        provider: stagedProviderLabel,
-      });
-    }
+    const message = isAgentRunning
+      ? t("composer.providerSwitch.switchingAfterTurn", { provider: stagedProviderLabel })
+      : t("composer.providerSwitch.switchingNextMessage", { provider: stagedProviderLabel });
     return (
-      <View
-        style={styles.stagedSwitchBanner}
-        testID="staged-provider-switch-banner"
-        accessibilityLiveRegion={stagedManagedConnection ? "polite" : undefined}
-        accessibilityLabel={
-          stagedManagedConnection ? t("composer.providerSwitch.connection") : undefined
-        }
-      >
+      <View style={styles.stagedSwitchBanner} testID="staged-provider-switch-banner">
         <View style={styles.stagedSwitchLabelRow}>
           <ThemedArrowRightLeft size={ICON_SIZE.sm} uniProps={iconForegroundMutedMapping} />
           <Text style={styles.stagedSwitchText} numberOfLines={stagedOrigin ? undefined : 1}>
@@ -2623,9 +2599,7 @@ function ComposerContentImpl({
           onPress={handleCancelStagedSwitch}
           testID="cancel-staged-provider-switch"
         >
-          {stagedManagedConnection
-            ? t("composer.providerSwitch.cancelConnection")
-            : t("common.actions.cancel")}
+          {t("common.actions.cancel")}
         </Button>
       </View>
     );
@@ -2634,10 +2608,6 @@ function ComposerContentImpl({
     isAgentRunning,
     isStagedSwitchInFlight,
     stagedProviderLabel,
-    stagedManagedConnection,
-    liveManagedConnection,
-    agentState.provider,
-    providerLabel,
     stagedOrigin,
     stagedSwitch,
     t,

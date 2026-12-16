@@ -1,7 +1,5 @@
 import {
   usageSourceEndpoint,
-  type ManagedUsageSource,
-  type ProviderConnection,
   type UsageSourceTemplate,
   type Vm2apiUsageMode,
 } from "@getpaseo/protocol/messages";
@@ -42,36 +40,6 @@ export function apiSourceEndpoint(draft: ApiSourceDraft): string | null {
   return usageSourceEndpoint(draft.template, draft.baseUrl.trim(), draft.vm2apiMode);
 }
 
-/** A new account starts from the connection's base URL, on vm2api quota when the host supports it. */
-export function initialApiSourceDraft(
-  baseUrl: string | null,
-  vm2apiSupported: boolean,
-): ApiSourceDraft {
-  return {
-    ...EMPTY_API_SOURCE_DRAFT,
-    template: vm2apiSupported ? "vm2api" : "sub2api",
-    vm2apiMode: vm2apiSupported ? "quota" : undefined,
-    baseUrl: baseUrl ?? "",
-  };
-}
-
-/** Links are matched by connection ID only, never by label. */
-export function linkedConnections(
-  source: ManagedUsageSource,
-  connections: readonly ProviderConnection[],
-): ProviderConnection[] {
-  return connections.filter((connection) => source.connectionIds?.includes(connection.id));
-}
-
-/** Adds the ID to a connection name only when two connections share that name. */
-export function connectionNames(connections: readonly ProviderConnection[]): string[] {
-  return connections.map((connection) =>
-    connections.filter((other) => other.label === connection.label).length > 1
-      ? `${connection.label} (${connection.id})`
-      : connection.label,
-  );
-}
-
 /** Applies a patch. Changing the template, endpoint or key drops the authorization for the old one. */
 export function updateApiSourceDraft(
   draft: ApiSourceDraft,
@@ -84,7 +52,7 @@ export function updateApiSourceDraft(
     next.template !== draft.template ||
     next.vm2apiMode !== draft.vm2apiMode ||
     next.apiKey !== draft.apiKey ||
-    next.baseUrl !== draft.baseUrl;
+    apiSourceEndpoint(next) !== apiSourceEndpoint(draft);
   return retarget ? { ...next, authorized: false, allowPrivateFile: false } : next;
 }
 

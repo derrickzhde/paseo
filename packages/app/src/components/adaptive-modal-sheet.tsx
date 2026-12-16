@@ -596,8 +596,6 @@ export function SheetFooter({
 }
 
 interface AdaptiveModalSheetBaseProps {
-  /** A new page starts at the top without dismissing and reopening the overlay. */
-  pageKey?: string;
   /**
    * The title row with the close button. Leave it out when the body draws its own chrome, such as
    * a full-height side rail: the desktop card then floats the close button over its top-right
@@ -781,7 +779,6 @@ function isFixedDesktopHeight(desktopHeight: DimensionValue | undefined): boolea
 }
 
 function AdaptiveModalSheetPresentation({
-  pageKey,
   header,
   showCloseButton = true,
   visible,
@@ -942,7 +939,6 @@ function AdaptiveModalSheetPresentation({
         <OverlayLayerProvider layer={modalLayer}>
           <ActionScope activation={overlayHandle.actionScope}>
             <CompactSheetBody
-              key={pageKey}
               header={header}
               showCloseButton={showCloseButton}
               onClose={onClose}
@@ -971,7 +967,6 @@ function AdaptiveModalSheetPresentation({
       <View style={[scrollable ? styles.desktopScrollContainer : desktopStaticStyle, bodyStyle]}>
         {scrollable ? (
           <ScrollView
-            key={pageKey}
             style={styles.desktopScroll}
             contentContainerStyle={SCROLL_CONTENT_GROW}
             keyboardShouldPersistTaps="handled"

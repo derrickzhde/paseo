@@ -31,7 +31,7 @@ import { useAppSettings } from "@/hooks/use-settings";
 import { builtinSidebarNavIcon, builtinSidebarNavLabelKey } from "@/sidebar-nav";
 import { useUsageDisplay } from "./display";
 import { useSidebarUsageHost, useActiveServerId } from "./hosts";
-import { useConnectionName, useUsageHostReports, useFocusedConnectionUsage } from "./queries";
+import { useUsageHostReports, useFocusedConnectionUsage, useUsageSurface } from "./queries";
 import { UsageSourceIcon } from "./source-icon";
 import { UsageMeter } from "./meter";
 import {
@@ -70,9 +70,10 @@ function useUsageSidebarItemState() {
   const connection = useFocusedConnectionUsage(
     activeServer === host.serverId ? host.serverId : null,
   );
-  const { label } = useConnectionName(host.serverId, connection?.connectionId);
+  const surface = useUsageSurface(host.serverId);
   const { reports, settled } = useUsageHostReports({
     connection,
+    overview: surface === "overview",
     serverId: host.serverId,
     shouldPoll: active && isAppVisible,
   });
@@ -91,8 +92,8 @@ function useUsageSidebarItemState() {
   // The line renderer holds its last measured values. Never reuse them for a different account.
   const scope = connection
     ? JSON.stringify([host.serverId, connection.agentId, connection.connectionId, reports[0]?.id])
-    : undefined;
-  return { state, label, scope };
+    : surface;
+  return { state, scope, managed: !!connection };
 }
 
 /**
@@ -110,14 +111,14 @@ function useTypographyKey(): string {
 
 export function UsageSidebarItem() {
   const { t } = useTranslation();
-  const { state, label, scope } = useUsageSidebarItemState();
+  const { state, scope, managed } = useUsageSidebarItemState();
   const openUsage = useOpenSidebarUsage();
   const typographyKey = useTypographyKey();
   return (
     <UsageItemButton
       key={scope}
-      managed={!!scope}
-      label={label ?? t(builtinSidebarNavLabelKey("usage"))}
+      managed={managed}
+      label={t(builtinSidebarNavLabelKey("usage"))}
       state={state}
       errorLabel={t("providerUsage.refreshFailed")}
       onPress={openUsage}
@@ -453,17 +454,6 @@ export const UsageItemButton = memo(function UsageItemButton({
     ),
     [label],
   );
-  const summary = <UsageSummaryLine measure={measure} line={line} lines={lines} />;
-  const body = managed ? (
-    <>
-      <Text style={styles.connection} numberOfLines={1}>
-        {label}
-      </Text>
-      {summary}
-    </>
-  ) : (
-    summary
-  );
   return (
     <View style={styles.container}>
       <PressHighlight
@@ -475,7 +465,7 @@ export const UsageItemButton = memo(function UsageItemButton({
         highlightStyle={styles.triggerPressed}
         testID="sidebar-usage"
       >
-        {entry ? renderEntry : body}
+        {entry ? renderEntry : <UsageSummaryLine measure={measure} line={line} lines={lines} />}
       </PressHighlight>
       <UsageSummaryMeasureCopies sources={sources} measure={measure} />
     </View>
@@ -574,12 +564,6 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.lg,
   },
   // Two lines of values and the gap between them, inside the row's padding.
-  connection: {
-    maxWidth: "35%",
-    marginEnd: theme.spacing[2],
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.sm,
-  },
   triggerTwoLines: {
     minHeight: 2 * SUMMARY_LINE_HEIGHT + SUMMARY_ROW_GAP + 2 * theme.spacing[1],
   },

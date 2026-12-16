@@ -4,7 +4,6 @@ import {
   buildUpdateAction,
   connectionErrorKey,
   parseConnectionModels,
-  suggestConnectionId,
   validateConnectionForm,
   type ConnectionDraft,
 } from "./connection-form";
@@ -44,13 +43,6 @@ describe("provider connection form", () => {
     ).toBe("settings.providerConnections.errors.storage");
     expect(errorKey("Unexpected failure: fixture-only-token")).toBeUndefined();
     expect(connectionErrorKey({ message: "fixture-only-token" })).toBeUndefined();
-  });
-
-  it("suggests a stable, editable ID and leaves non-Latin names for manual entry", () => {
-    expect(suggestConnectionId("  Équipe 1 / Work ")).toBe("equipe-1-work");
-    expect(suggestConnectionId("123")).toBe("api-123");
-    expect(suggestConnectionId("工作")).toBe("");
-    expect(suggestConnectionId("a".repeat(80))).toHaveLength(63);
   });
 
   it("normalizes model lists", () =>

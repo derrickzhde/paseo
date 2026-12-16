@@ -21,7 +21,7 @@ import {
   useHosts,
 } from "@/runtime/host-runtime";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
-import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { usageReportsQueryKey } from "./reports";
 import { useUsageSetting } from "./setting";
 import { usageCopy } from "./copy";
 import {
@@ -54,29 +54,29 @@ function hostUsageQueryKey(serverId: string) {
   return ["usage", serverId] as const;
 }
 
-/**
- * A host's own reports. The key differs only by host, so it is read with `dataShape: "value"`:
- * a list shape keeps the previous key's data while the next one loads, which would show one host's
- * reports as another's.
- */
-function usageReportsQueryKey(serverId: string) {
-  return [...hostUsageQueryKey(serverId), "reports"] as const;
+/** Only the administrator's host overview lists every account. A direct chat
+ * keeps its own discovery, pins and refresh requests, even on the same host. */
+export function useUsageSurface(serverId: string | null) {
+  return useSessionStore((state) => {
+    const session = serverId ? state.sessions[serverId] : undefined;
+    if (!session?.serverInfo?.features?.managedUsageSources) return "direct";
+    const agentId = session.focusedAgentId;
+    if (!agentId) return "overview";
+    const agent = session.agents.get(agentId);
+    return agent?.usageConnectionId && agent.usageConnectionId === agent.provider
+      ? "connection"
+      : "direct";
+  });
+}
+
+function hostReportsKey(serverId: string, overview: boolean) {
+  return overview
+    ? usageReportsQueryKey(serverId)
+    : ([...hostUsageQueryKey(serverId), "direct"] as const);
 }
 
 function agentUsageQueryKey(serverId: string, agentId: string, usageScopeKey: string | undefined) {
   return [...hostUsageQueryKey(serverId), "agent", agentId, usageScopeKey ?? null] as const;
-}
-
-export function useConnectionName(serverId: string | null, id: string | undefined) {
-  const { entries } = useProvidersSnapshot(id ? serverId : null, {
-    includeManaged: true,
-    enabled: !!id,
-  });
-  const entry = entries?.find((item) => item.provider === id && item.managedConnection);
-  const label = entry?.label || id;
-  const engine = entry?.managedConnection?.provider;
-  const provider = engine === "codex" ? "Codex" : "Claude Code";
-  return { label, title: engine ? label + " · " + provider : label };
 }
 
 export interface ConnectionUsage {
@@ -103,7 +103,7 @@ export function useFocusedConnectionUsage(serverId: string | null): ConnectionUs
   );
 }
 
-export function useAgentUsageScope(serverId: string, agentId: string | undefined) {
+function useAgentUsageScope(serverId: string, agentId: string | undefined) {
   return useSessionStore(
     useShallow((state) => {
       const agent =
@@ -138,6 +138,7 @@ async function streamReports(input: {
   serverId: string;
   agentId?: string;
   expectedConnectionId?: string;
+  overview?: boolean;
   forceRefresh?: boolean;
   /** Once aborted, reports still on their way are dropped instead of written. */
   signal?: AbortSignal;
@@ -145,7 +146,7 @@ async function streamReports(input: {
   const { queryClient, queryKey, serverId, agentId, forceRefresh = false, signal } = input;
   const client = requireClient(serverId);
   const features = client.getLastServerInfoMessage()?.features;
-  const native = !input.expectedConnectionId;
+  const native = !input.expectedConnectionId && !input.overview;
   const excludeManaged = native && features?.separateManagedUsage === true;
   // COMPAT(separateManagedUsage): added after v0.21.3, remove after 2027-06-13.
   // Old fork hosts ignore excludeManaged. Never force a mixed list on those hosts.
@@ -183,19 +184,20 @@ async function streamReports(input: {
   );
   const filtered = legacy ? reports.filter(visible) : reports;
   const normalized = forceRefresh ? filtered.map(acknowledgeDeferredRefresh) : filtered;
-  if (!native) return normalized;
+  if (input.expectedConnectionId) return normalized;
   return settleReports(queryClient.getQueryData<UsageReportEntry[]>(queryKey), normalized);
 }
 
 async function listReports(
   queryClient: QueryClient,
   serverId: string,
+  overview: boolean,
   forceRefresh = false,
 ): Promise<UsageReportEntry[]> {
-  const queryKey = usageReportsQueryKey(serverId);
+  const queryKey = hostReportsKey(serverId, overview);
   const attempted = queryClient.getQueryData<UsageReportEntry[]>(queryKey) ?? [];
   try {
-    return await streamReports({ queryClient, queryKey, serverId, forceRefresh });
+    return await streamReports({ queryClient, queryKey, serverId, overview, forceRefresh });
   } catch (error) {
     recordUsageRefreshFailure(queryClient, queryKey, attempted);
     throw error;
@@ -304,10 +306,14 @@ function supportsUsage(session: SessionState | undefined): boolean {
   return supportsUsageReports(session?.serverInfo?.features);
 }
 
-async function refreshReports(queryClient: QueryClient, serverId: string): Promise<void> {
+async function refreshReports(
+  queryClient: QueryClient,
+  serverId: string,
+  overview: boolean,
+): Promise<void> {
   await queryClient.fetchQuery({
-    queryKey: usageReportsQueryKey(serverId),
-    queryFn: () => listReports(queryClient, serverId, true),
+    queryKey: hostReportsKey(serverId, overview),
+    queryFn: () => listReports(queryClient, serverId, overview, true),
     staleTime: 0,
   });
 }
@@ -323,20 +329,21 @@ function toQueryState(query: {
 /** Usage reports for one host, as shown on its settings page. */
 export function useHostUsage(serverId: string): { view: UsageView; refresh: () => void } {
   const setting = useUsageSetting(serverId);
+  const overview = useUsageSurface(serverId) === "overview";
   const queryClient = useQueryClient();
   const isConnected = useHostRuntimeIsConnected(serverId);
   const isSupported = useSessionStore((state) => supportsUsage(state.sessions[serverId]));
   const query = useFetchQuery({
-    queryKey: usageReportsQueryKey(serverId),
-    queryFn: () => listReports(queryClient, serverId),
+    queryKey: hostReportsKey(serverId, overview),
+    queryFn: () => listReports(queryClient, serverId, overview),
     enabled: isConnected && isSupported && setting.enabled,
     dataShape: "value",
     staleTimeMs: REPORTS_STALE_TIME_MS,
   });
   useLiveUsageReports(serverId, isConnected && isSupported && setting.enabled);
   const mutation = useMutation({
-    mutationKey: [...usageReportsQueryKey(serverId), "refresh"],
-    mutationFn: (hostId: string) => refreshReports(queryClient, hostId),
+    mutationKey: [...hostReportsKey(serverId, overview), "refresh"],
+    mutationFn: (hostId: string) => refreshReports(queryClient, hostId, overview),
   });
   const { mutate, variables } = mutation;
   const refresh = useCallback(() => mutate(serverId), [mutate, serverId]);
@@ -360,6 +367,7 @@ const NO_REPORTS: UsageReportEntry[] = [];
 
 interface UsageHostReportsInput {
   serverId: string | null;
+  overview: boolean;
   connection?: ConnectionUsage | null;
   shouldPoll?: boolean;
 }
@@ -370,6 +378,7 @@ interface UsageHostReportsInput {
  */
 export function useUsageHostReports({
   serverId,
+  overview,
   connection,
   shouldPoll = false,
 }: UsageHostReportsInput): {
@@ -383,7 +392,7 @@ export function useUsageHostReports({
   const checking = connection && (!connected || connection.checking);
   const queryKey = connection
     ? connectionUsageQueryKey(hostId, connection)
-    : usageReportsQueryKey(hostId);
+    : hostReportsKey(hostId, overview);
   const query = useFetchQuery({
     enabled: setting.enabled && !checking,
     queryKey,
@@ -398,7 +407,7 @@ export function useUsageHostReports({
                 expectedConnectionId: connection.connectionId,
                 signal,
               })
-            : listReports(queryClient, serverId)
+            : listReports(queryClient, serverId, overview)
       : skipToken,
     gcTime: connection ? 0 : undefined,
     dataShape: "value",
@@ -516,9 +525,8 @@ export function useReportRefresh(
   const queryClient = useQueryClient();
   const { usageScopeKey, connectionId } = useAgentUsageScope(serverId, agentId);
   const connection = agentId && connectionId ? { agentId, connectionId } : null;
-  let queryKey: QueryKey = usageReportsQueryKey(serverId);
-  const account = !agentId && entry.sourceId.startsWith("managed.");
-  if (account) queryKey = managedAccountKey(serverId, entry.id);
+  const overview = useUsageSurface(serverId) === "overview";
+  let queryKey: QueryKey = hostReportsKey(serverId, overview);
   if (connection) queryKey = connectionUsageQueryKey(serverId, connection);
   else if (agentId !== undefined) queryKey = agentUsageQueryKey(serverId, agentId, usageScopeKey);
   const mutation = useMutation({
@@ -538,6 +546,10 @@ export function useReportRefresh(
         queryClient.setQueryData<UsageReportEntry[]>(queryKey, (current) =>
           current?.[0] === attempted ? report.map(acknowledgeDeferredRefresh) : current,
         );
+        void queryClient.invalidateQueries({
+          queryKey: usageReportsQueryKey(serverId),
+          exact: true,
+        });
         return;
       }
       const next = report ? acknowledgeDeferredRefresh(report) : null;
@@ -550,22 +562,4 @@ export function useReportRefresh(
   const { mutate } = mutation;
   const refresh = useCallback(() => mutate(entry), [mutate, entry]);
   return { refresh, refreshState: resolveUsageRefresh(mutation) };
-}
-
-function managedAccountKey(serverId: string, reportId: string) {
-  return [...hostUsageQueryKey(serverId), "account", reportId] as const;
-}
-
-/** Account library reads are always by ID, including after daemon restart. */
-export function useManagedAccountReport(serverId: string, sourceId: string) {
-  const id = `managed.${sourceId}:account`;
-  return useFetchQuery({
-    queryKey: managedAccountKey(serverId, id),
-    staleTimeMs: 0,
-    queryFn: async () =>
-      (await requireClient(serverId).listUsageReports({ reportIds: [id] })).reports,
-    dataShape: "value",
-    gcTime: 0,
-    retry: false,
-  });
 }

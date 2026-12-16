@@ -49,14 +49,9 @@ export function presentQueue(queue: AgentQueueSnapshot, context: PresentQueueCon
         ? context.t("composer.queue.attachmentCount", { count: item.attachments.length })
         : null,
       switchLabel: item.providerSwitch
-        ? context.t(
-            item.providerSwitch.preserveNativeSession
-              ? "composer.providerSwitch.queuedConnection"
-              : "composer.queue.switchesTo",
-            {
-              provider: context.providerLabel(item.providerSwitch.provider),
-            },
-          )
+        ? context.t("composer.queue.switchesTo", {
+            provider: context.providerLabel(item.providerSwitch.provider),
+          })
         : null,
       canEdit: item.sender.kind === "user",
       disabled: item.state === "dispatching" || queue.busy.has(item.id),

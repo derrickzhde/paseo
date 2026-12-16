@@ -46,14 +46,7 @@ export function ProviderList({
   const supportsConnections = useHostFeature(serverId, "providerConnections") && allowConnections;
   // Holds the host whose connections sheet is open, so switching hosts closes it.
   const [connectionsHost, setConnectionsHost] = useState<string | null>(null);
-  const openConnections = useCallback(() => {
-    setAdding(false);
-    setConnectionsHost(serverId);
-  }, [serverId]);
-  const backToCatalog = useCallback(() => {
-    setConnectionsHost(null);
-    setAdding(true);
-  }, []);
+  const openConnections = useCallback(() => setConnectionsHost(serverId), [serverId]);
   const closeConnections = useCallback(() => setConnectionsHost(null), []);
   const openAdd = useCallback(() => setAdding(true), []);
   const closeAdd = useCallback(() => setAdding(false), []);
@@ -109,6 +102,13 @@ export function ProviderList({
           onPress={openAdd}
           testID="provider-list-add-row"
         />
+        {supportsConnections ? (
+          <SettingsAddRow
+            label={t("settings.providerConnections.title")}
+            onPress={openConnections}
+            testID="provider-connections-open"
+          />
+        ) : null}
       </SettingsCard>
     );
   }
@@ -126,7 +126,6 @@ export function ProviderList({
         <AddProviderSheet
           serverId={serverId}
           visible={adding}
-          onConnections={supportsConnections ? openConnections : undefined}
           onClose={closeAdd}
           onAdded={handleAdded}
           frame={sheetFrame}
@@ -138,7 +137,6 @@ export function ProviderList({
           serverId={serverId}
           visible={connectionsHost === serverId}
           onClose={closeConnections}
-          onReturn={backToCatalog}
           frame={sheetFrame}
         />
       ) : null}

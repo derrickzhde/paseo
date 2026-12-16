@@ -4,9 +4,7 @@ Paseo supports configuring custom agent providers through `config.json` (located
 
 ## Managed API connections
 
-Open **Settings → Hosts → your host → Providers → Add provider → API connections**. Save a Claude Code or Codex connection, then choose **New agent** on its details page. From a workspace on that host, search for **Use API connection** in Command Center. Both actions open a draft. The ordinary provider picker and direct-login preferences stay separate.
-
-Choose **Usage account** to [link a usage report](../public-docs/cli.md#add-a-usage-api-account) now or later. Host administrators (`daemon.manage`) manage the connections. Anyone allowed to launch agents using that provider can use its billing account. Use a trusted host and destination.
+For a new Claude Code or Codex agent, open **Settings → Hosts → your host → Providers → API connections**. Save the connection. In a workspace on that host, search for **Use API connection** in Command Center and choose the connection. This opens a separate draft and leaves the ordinary picker and saved login preferences unchanged. Configure [usage](../public-docs/cli.md#add-a-usage-api-account) separately. Host administrators (`daemon.manage`) manage the connections. Anyone allowed to launch agents using that provider can use its billing account. Use a trusted host and destination.
 
 Each connection has a unique provider ID. Claude accepts an API key or a bearer token and can discover models. Use an Anthropic Messages base URL, including any gateway prefix. Codex needs a Responses API endpoint and at least one model ID. The first configured model is the default. **Test models** reads the saved connection's `/v1/models` endpoint without generating text. Some gateways support inference but omit this endpoint.
 
@@ -21,11 +19,11 @@ paseo run --provider work "Review this project"
 paseo provider connection rotate-key work --key-stdin < /path/to/new-key
 ```
 
-Use `edit` for the label or models. In the app, choose **Replace key** only to rotate the saved key. A new destination or authentication method requires a new ID and key. Changes apply on new launches or reopens. Running processes retain their original environment. Use `disable` to stop new launches and `enable` to restore them. Remove references from active agents, profiles, schedules and metadata settings before `remove <id> --yes`. Removed IDs are retired.
+Use `edit` for the label or models. Keep the key field blank to retain the saved key. A new destination or authentication method requires a new ID and key. Changes apply on new launches or reopens. Running processes retain their original environment. Use `disable` to stop new launches and `enable` to restore them. Remove references from active agents, profiles, schedules and metadata settings before `remove <id> --yes`. Removed IDs are retired.
 
 ### Switch an existing conversation
 
-The composer shows the active connection beside the model. Choose another managed connection in the model picker. Check the destination under **Next send**, then send your message. **Cancel switch** keeps your draft. Your current permission mode carries over unless you change it or choose a profile. The new endpoint can receive earlier messages and tool results from the native session. Only switch between two Claude Code connections or two Codex connections.
+Choose another managed connection in the chat’s model picker, check the destination and send your next message. Your current permission mode carries over unless you change it or choose a profile. The new endpoint can receive earlier messages and tool results from the native session. Only switch between two Claude Code connections or two Codex connections.
 
 ```sh
 paseo send "$AGENT_ID" --connection work "Continue the review"
