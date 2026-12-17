@@ -750,6 +750,60 @@ describe("Codex active-turn steering admission", () => {
     appServer.assertNoErrors();
   });
 
+  test("tags a follow-up steered into a Codex-started turn once and drops it when that turn ends", async () => {
+    const appServer = createFakeCodexAppServer({
+      "turn/steer": (params) => ({ turnId: (params as { expectedTurnId: string }).expectedTurnId }),
+    });
+    const { session } = await startPublicSteeringSession(appServer);
+    const events: AgentStreamEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    async function codexStartsTurn(nativeTurnId: string): Promise<string> {
+      appServer.startsTurn({ threadId: "thread-1", turnId: nativeTurnId });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return getAgentStreamEventTurnId(events.findLast((event) => event.type === "turn_started")!)!;
+    }
+    appServer.completeTurn({ threadId: "thread-1" });
+
+    const goalTurnId = await codexStartsTurn("native-goal");
+    await expect(
+      session.steerActiveTurn!("child agent finished", {
+        expectedTurnId: goalTurnId,
+        clientMessageId: "client-goal-echoed",
+      }),
+    ).resolves.toEqual({ status: "accepted" });
+    emitCodexUserMessage(appServer, {
+      id: "codex-goal-1",
+      text: "child agent finished",
+      turnId: "native-goal",
+    });
+    await expect(
+      session.steerActiveTurn!("second child finished", {
+        expectedTurnId: goalTurnId,
+        clientMessageId: "client-goal-unechoed",
+      }),
+    ).resolves.toEqual({ status: "accepted" });
+    appServer.completeTurn({ threadId: "thread-1" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    await codexStartsTurn("native-goal-2");
+    emitCodexUserMessage(appServer, {
+      id: "codex-goal-2",
+      text: "second child finished",
+      turnId: "native-goal-2",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const echoes = events.flatMap((event) =>
+      event.type === "timeline" && event.item.type === "user_message" ? [event.item] : [],
+    );
+    expect(echoes).toEqual([
+      expect.objectContaining({ messageId: "codex-goal-1", clientMessageId: "client-goal-echoed" }),
+      expect.objectContaining({ messageId: "codex-goal-2" }),
+    ]);
+    expect(echoes[1]?.clientMessageId).toBeUndefined();
+    await session.close();
+    appServer.assertNoErrors();
+  });
+
   test("does not steer the next Codex-started turn when the targeted one ends during command resolution", async () => {
     const commandResolution = deferred<{ commandName: string } | null>();
     const resolverEntered = deferred<void>();
