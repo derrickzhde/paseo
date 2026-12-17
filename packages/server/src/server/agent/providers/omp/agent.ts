@@ -182,6 +182,19 @@ export interface OmpNoTurnScheduler {
 // guarantees prompt_result waits for queued extension work.
 const OMP_NO_TURN_SETTLE_MS = 5_000;
 const OMP_PROVIDER_IDLE_DEADLINE_MS = 600_000;
+// Methods the adapter renders itself. Anything else that OMP expects a reply for
+// is cancelled, so an unknown dialog cannot hold the turn open forever.
+const OMP_UI_METHODS_ANSWERED_BY_ADAPTER = new Set([
+  "cancel",
+  "confirm",
+  "editor",
+  "form",
+  "input",
+  "notify",
+  "open_url",
+  "select",
+  "setStatus",
+]);
 const OMP_FAST_INACTIVE_MESSAGE = "Fast is enabled but does not apply to this model.";
 const OMP_BACKGROUND_JOB_STOP_TIMEOUT_MS = 15_000;
 // OMP before this version consumes `/jobs kill` as a plain `/jobs` listing without cancelling.
@@ -791,6 +804,13 @@ export class OmpAgentSession implements AgentSession {
   private closed = false;
   private live: boolean;
   private lastProviderActivityAt = Date.now();
+  private providerSilenceTimer: NodeJS.Timeout | null = null;
+  // Set after an agent_end hands the deadline to someone else; only the next
+  // model turn (agent_start or turn_start) puts the watchdog back on.
+  private providerSilenceSuspended = false;
+  // True from an assistant message that ended in tool calls until the next turn starts. OMP sends
+  // no events while those tools run, so that silence is the tools working, not a hung provider.
+  private awaitingToolResults = false;
   private readonly extensionUiWaiters = new Set<() => void>();
   private readonly emittedUserMessageIds = new Set<string>();
 
@@ -1004,6 +1024,9 @@ export class OmpAgentSession implements AgentSession {
     this.activeAssistantContent.reset();
     this.activeTurnTerminalAssistantMessage = null;
     this.messagesAwaitingAsyncWork = null;
+    this.lastProviderActivityAt = Date.now();
+    this.providerSilenceSuspended = false;
+    this.armProviderSilenceWatchdog(turnId);
     this.activeTurnStarted = false;
     this.outOfBandTurnStartAnnounced = false;
     this.activeTurnHasUserMessage = false;
@@ -1444,6 +1467,7 @@ export class OmpAgentSession implements AgentSession {
     this.unsubscribeRuntime?.();
     this.usagePoller.close();
     this.cancelNoTurnPromptCompletion();
+    this.clearProviderSilenceWatchdog();
     this.clearPendingExtensionUiRequests();
     this.clearBackgroundWork();
     try {
@@ -1486,6 +1510,8 @@ export class OmpAgentSession implements AgentSession {
   }): void {
     this.flushActiveAssistantContent(turnId ?? this.currentTurnIdForEvent());
     if (terminalizeWork) this.terminalizeActiveWork();
+    this.clearProviderSilenceWatchdog();
+    this.awaitingToolResults = false;
     this.activeTurnId = null;
     this.activeAssistantMessageId = null;
     this.activeTurnTerminalAssistantMessage = null;
@@ -1894,6 +1920,11 @@ export class OmpAgentSession implements AgentSession {
         this.runtimeSession.respondToExtensionUiRequest(id, response),
       );
     if (!request) {
+      // An unrenderable request (including an ask form from a newer OMP) must
+      // be answered, or OMP waits on it for the rest of the turn.
+      if (!OMP_UI_METHODS_ANSWERED_BY_ADAPTER.has(event.method)) {
+        this.runtimeSession.respondToExtensionUiRequest(event.id, { cancelled: true });
+      }
       return;
     }
 
@@ -1942,6 +1973,39 @@ export class OmpAgentSession implements AgentSession {
     }
     this.pendingExtensionUiRequests.clear();
     this.wakeExtensionUiWaiters();
+  }
+
+  /**
+   * A prompt that stops producing provider events is not a long turn: a model
+   * request that returns nothing never starts one. Fail it within the idle
+   * deadline instead of leaving the agent running forever.
+   */
+  private armProviderSilenceWatchdog(turnId: string): void {
+    this.clearProviderSilenceWatchdog();
+    const timer = globalThis.setTimeout(() => {
+      this.providerSilenceTimer = null;
+      if (this.closed || this.activeTurnId !== turnId) return;
+      if (this.pendingExtensionUiRequests.size > 0) {
+        this.armProviderSilenceWatchdog(turnId);
+        return;
+      }
+      // Activity can arrive without rearming (a permission answer or steer).
+      // Recheck the elapsed time so the old timer cannot abort fresh work.
+      if (Date.now() - this.lastProviderActivityAt < this.providerIdleDeadlineMs) {
+        this.armProviderSilenceWatchdog(turnId);
+        return;
+      }
+      void this.failProviderIdleTurn(turnId);
+    }, this.providerIdleDeadlineMs);
+    timer.unref?.();
+    this.providerSilenceTimer = timer;
+  }
+
+  private clearProviderSilenceWatchdog(): void {
+    if (this.providerSilenceTimer) {
+      globalThis.clearTimeout(this.providerSilenceTimer);
+      this.providerSilenceTimer = null;
+    }
   }
 
   private mapExtensionUiSideEffect(
@@ -2119,6 +2183,8 @@ export class OmpAgentSession implements AgentSession {
     // The idle deadline measures provider silence. Any event, including a
     // non-terminal agent_end or a subagent update, proves OMP is still alive.
     this.lastProviderActivityAt = Date.now();
+    this.trackAwaitingToolResults(event);
+    this.armProviderSilenceWatchdogIfActive();
     if (isExtensionUiRequestEvent(event)) {
       this.handleExtensionUiRequest(event);
       return;
@@ -2214,6 +2280,7 @@ export class OmpAgentSession implements AgentSession {
     // as non-terminal. The final end owns the idle wait; starting the
     // failure clock here would fail a turn that is still running.
     if (event.isTerminal === false) {
+      this.suspendProviderSilenceWatchdog();
       return;
     }
     // OMP can end an internal extension-notice cycle before it starts the
@@ -2223,6 +2290,8 @@ export class OmpAgentSession implements AgentSession {
       return;
     }
     this.flushActiveAssistantContent(turnId);
+    // completeTurnAfterProviderIdle enforces the deadline from here on.
+    this.suspendProviderSilenceWatchdog();
     // A state request is processed after OMP's RPC loop becomes promptable,
     // so do not advertise Paseo idle until it reports that transition.
     void this.completeTurnAfterProviderIdle(turnId, terminalMessages);
@@ -2679,6 +2748,28 @@ export class OmpAgentSession implements AgentSession {
         this.logger.debug({ err: error }, "OMP state unavailable while waiting for provider idle");
       }
       await this.providerIdleScheduler.waitForRetry();
+    }
+  }
+
+  private suspendProviderSilenceWatchdog(): void {
+    this.providerSilenceSuspended = true;
+    this.clearProviderSilenceWatchdog();
+  }
+
+  private armProviderSilenceWatchdogIfActive(): void {
+    if (this.activeTurnId && !this.awaitingToolResults && !this.providerSilenceSuspended) {
+      this.armProviderSilenceWatchdog(this.activeTurnId);
+    } else {
+      this.clearProviderSilenceWatchdog();
+    }
+  }
+
+  private trackAwaitingToolResults(event: OmpRuntimeEvent): void {
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      this.awaitingToolResults = event.message.stopReason?.toLowerCase() === "tooluse";
+    } else if (event.type === "agent_start" || event.type === "turn_start") {
+      this.awaitingToolResults = false;
+      this.providerSilenceSuspended = false;
     }
   }
 

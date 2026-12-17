@@ -68,7 +68,14 @@ export class SessionUsage {
   ) {
     const info = this.options.info();
     const model = info.model;
-    const contextWindowMaxTokens = tokens && model ? await this.contextLimit(model) : undefined;
+    // A missing limit must not discard the step's observed token counts.
+    const contextWindowMaxTokens =
+      tokens && model
+        ? await this.contextLimit(model).catch((error: unknown) => {
+            this.options.reportError(error);
+            return undefined;
+          })
+        : undefined;
     this.options.emit({
       type: "usage_updated",
       provider: "opencode",

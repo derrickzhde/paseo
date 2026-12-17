@@ -1,15 +1,45 @@
 # Changelog
 
-## 0.21.6 - 2026-12-15
+## 0.21.7 - 2026-12-17
 
-- **Fork release integrating upstream v0.21.5:** Includes [upstream v0.21.5](https://github.com/getpaseo/paseo/releases/tag/v0.21.5). The fork 0.21.5 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
-- **Switch API connections within a session:** Save Claude Code and Codex API endpoints on the host under **Add provider → API connections**, including over a desktop SSH connection. Start an agent from a connection's details page, the **Use API connection** Command Center action or the CLI, and switch between connections between turns while the original Claude session or Codex thread continues. Direct Claude Code and Codex login keep their own provider list, defaults and usage.
-- **Managed API usage sources:** Host administrators can add Sub2API, Codex-compatible gateway, OpenRouter and vm2api usage sources in the app or with `paseo usage source`. Keys stay in the host vault, each usage URL needs approval before credentials are sent, and a source linked through a connection's **Usage account** follows the agent's active connection in usage reports.
+- **Fork release integrating upstream v0.21.6:** Includes [upstream v0.21.6](https://github.com/getpaseo/paseo/releases/tag/v0.21.6). The fork 0.21.6 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Switch API connections within a session:** Save Claude Code and Codex API endpoints on the host under **Settings → Hosts → Providers → API connections**, including over a desktop SSH connection. Start an agent from the **Use API connection** Command Center action or the CLI, and switch between connections between turns while the original Claude session or Codex thread continues. Direct Claude Code and Codex login keep their own provider list, defaults and usage.
+- **Managed API usage sources:** Host administrators can add Sub2API, Codex-compatible gateway, OpenRouter and vm2api usage sources under **Usage → Settings → API sources** or with `paseo usage source`. Keys stay in the host vault, each usage URL needs approval before credentials are sent, and a source linked to a connection under **Usage → Settings → Connection links** follows the agent's active connection in usage reports.
 
 ### Changed
 
+- **Separate pages for API connections and usage again:** API connections, API sources and Connection links are separate pages again, and a saved API source appears in the host usage overview without being linked first. Fork 0.21.6 had moved usage into each connection's details.
 - **Preserved fork behavior:** Math rendering and copying, including formulas in copied quotes, per-model thinking controls, the phone 12/24-hour clock, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **Thinking levels for Claude gateway models:** A model listed by an API-key gateway that this Claude Code version does not know offers the same thinking levels as a model you configure by hand.
+
+## 0.21.6 - 2026-12-17
+
+### Fixed
+
+- Fixed iOS app-switch swipes along the bottom home indicator or interrupted drawer drags freezing the sidebar overlay partially open until force-close ([#13626](https://github.com/getpaseo/paseo/pull/13626))
+- Fixed Paseo failing to start when a saved workspace label has an unsupported color, falling back to the default violet color while keeping its name and assignments ([#13573](https://github.com/getpaseo/paseo/pull/13573))
+- Fixed display math blocks (`$$ ... $$`) rendering as blank space in Android release builds ([#13479](https://github.com/getpaseo/paseo/pull/13479))
+- Fixed text inside Markdown table cells on Android not being selectable or copyable ([#13466](https://github.com/getpaseo/paseo/pull/13466) by [@LiebeLee](https://github.com/LiebeLee))
+- Fixed the Android inline composer jumping or showing a brief blank frame while growing or shrinking lines ([#13430](https://github.com/getpaseo/paseo/pull/13430))
+- Fixed `Cmd+/` (or `Ctrl+/`) failing to toggle comments in the file editor for TypeScript, JavaScript, JSX/TSX, Python, Go, Rust, CSS, HTML, Markdown, YAML, and other languages ([#6076](https://github.com/getpaseo/paseo/pull/6076) by [@3ae3ae](https://github.com/3ae3ae))
+- Fixed the web and desktop slash command picker staying in place when opening or closing the Explorer sidebar moves the composer in a wide window ([#13482](https://github.com/getpaseo/paseo/pull/13482))
+- Fixed the web and desktop terminal leaking palette color query replies into program input for CLIs such as Pi ([#13421](https://github.com/getpaseo/paseo/pull/13421))
+- Fixed voice mode dropping spoken replies that arrive while you are talking or after a turn with an empty transcript ([#13393](https://github.com/getpaseo/paseo/pull/13393))
+- Fixed Claude Code terminals with terminal agent hooks enabled staying marked as working while waiting at permission or question dialogs ([#13177](https://github.com/getpaseo/paseo/pull/13177))
+- Fixed Codex web search rows in the timeline omitting the returned result titles and links ([#12246](https://github.com/getpaseo/paseo/pull/12246) by [@luoph](https://github.com/luoph), [@RRD-dev](https://github.com/RRD-dev))
+- Fixed Codex steered follow-up messages appearing twice in the timeline when the provider echo omits the client message ID ([#13571](https://github.com/getpaseo/paseo/pull/13571) by [@iqshen](https://github.com/iqshen))
+- Fixed Oh My Pi (OMP) turns staying stuck in the running state when the model request stops producing events or receives an unsupported extension dialog request ([#13163](https://github.com/getpaseo/paseo/pull/13163) by [@r-moiseev](https://github.com/r-moiseev))
+- Fixed OpenCode losing step context token updates on filtered responses or failed model catalog limit lookups ([#13230](https://github.com/getpaseo/paseo/pull/13230) by [@chanhopk](https://github.com/chanhopk))
+- Fixed Claude Code background task notifications replacing user prompts in **Import Session** previews ([#13425](https://github.com/getpaseo/paseo/pull/13425) by [@wzh4464](https://github.com/wzh4464))
+- Fixed Pi sessions with large system prompts appearing untitled in **Import Session** ([#13577](https://github.com/getpaseo/paseo/pull/13577))
+- Fixed Zed installed as a Flatpak on Linux missing from **Open in editor** ([#5718](https://github.com/getpaseo/paseo/pull/5718))
+- Fixed leftover archived worktree folders under Paseo's worktrees root appearing as separate entries in **Projects** suggestions ([#13330](https://github.com/getpaseo/paseo/pull/13330) by [@tic-top](https://github.com/tic-top))
+- Fixed GitLab and Gitea merge request refresh failures reporting a generic CLI command failure instead of naming the unexpected response field ([#13593](https://github.com/getpaseo/paseo/pull/13593))
+- Fixed `paseo run --output-schema` failing on plugin providers such as Muse that do not declare native structured-output support ([#13494](https://github.com/getpaseo/paseo/pull/13494))
+- Fixed long unbroken text in plugin timeline cards overflowing past the card edge on web and desktop ([#13275](https://github.com/getpaseo/paseo/pull/13275) by [@alfred0zhu](https://github.com/alfred0zhu))
+- Fixed localized plugin overviews falling back to English for regional locales when only the base language translation exists ([#13343](https://github.com/getpaseo/paseo/pull/13343) by [@sobamemil](https://github.com/sobamemil))
+- Fixed evicted desktop and web workspaces staying retained in memory after hovering sidebar rows ([#13412](https://github.com/getpaseo/paseo/pull/13412))
+- Fixed Paseo Desktop logging `MaxListenersExceededWarning` for browser new-tab requests when switching across more than ten retained workspaces ([#13499](https://github.com/getpaseo/paseo/pull/13499) by [@feltrindavide](https://github.com/feltrindavide))
 
 ## 0.21.5 - 2026-12-15
 

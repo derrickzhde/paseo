@@ -1,15 +1,45 @@
 # Changelog
 
-## 0.21.6 - 2026-12-15
+## 0.21.7 - 2026-12-17
 
-- **集成上游 v0.21.5 的 Fork 版本：** 包含 [上游 v0.21.5](https://github.com/getpaseo/paseo/releases/tag/v0.21.5)。由于上游现在使用该版本号，fork 0.21.5 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
-- **会话内切换 API 连接：** 在主机的 **添加 Provider → API 连接** 中保存 Claude Code 和 Codex API 端点，也可以通过桌面端 SSH 连接保存。从连接详情页、命令中心的 **使用 API 连接** 操作或 CLI 启动 Agent，并在轮次之间切换连接，原 Claude 会话或 Codex 线程继续进行。直接登录的 Claude Code 和 Codex 保留各自的提供方列表、默认设置和用量。
-- **托管 API 用量来源：** 主机管理员可以在应用中或通过 `paseo usage source` 添加 Sub2API、Codex 兼容网关、OpenRouter 和 vm2api 用量来源。密钥保存在主机保管库中，每个用量 URL 在发送凭据前都需要批准；通过连接的 **用量账户** 关联的来源会在用量报告中跟随 Agent 当前使用的连接。
+- **集成上游 v0.21.6 的 Fork 版本：** 包含 [上游 v0.21.6](https://github.com/getpaseo/paseo/releases/tag/v0.21.6)。由于上游现在使用该版本号，fork 0.21.6 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **会话内切换 API 连接：** 在主机的 **设置 → 主机 → 提供方 → API 连接** 中保存 Claude Code 和 Codex API 端点，也可以通过桌面端 SSH 连接保存。通过命令中心的 **使用 API 连接** 操作或 CLI 启动 Agent，并在轮次之间切换连接，原 Claude 会话或 Codex 线程继续进行。直接登录的 Claude Code 和 Codex 保留各自的提供方列表、默认设置和用量。
+- **托管 API 用量来源：** 主机管理员可以在 **用量 → 设置 → API 来源** 中或通过 `paseo usage source` 添加 Sub2API、Codex 兼容网关、OpenRouter 和 vm2api 用量来源。密钥保存在主机保管库中，每个用量 URL 在发送凭据前都需要批准；在 **用量 → 设置 → 连接关联** 中关联到连接的来源会在用量报告中跟随 Agent 当前使用的连接。
 
 ### 变更
 
+- **API 连接与用量重新分为独立页面：** API 连接、API 来源和连接关联重新成为独立页面，已保存的 API 来源无需先关联即可显示在主机用量概览中。Fork 0.21.6 曾把用量放进每个连接的详情中。
 - **保留的 fork 行为：** 数学公式渲染和复制（包括复制引用块中的公式）、按模型的思考控制、手机 12/24 小时制、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **Claude 网关模型的思考级别：** API 密钥网关列出的、当前 Claude Code 版本不认识的模型，提供与手动配置模型相同的思考级别。
+
+## 0.21.6 - 2026-12-17
+
+### 修复
+
+- 修复 iOS 底部主屏幕指示条上的切换应用手势或被中断的侧边栏拖动导致侧边栏浮层冻结在半开状态、只能强制关闭应用的问题 ([#13626](https://github.com/getpaseo/paseo/pull/13626))
+- 修复已保存的工作区标签包含不受支持的颜色时 Paseo 无法启动的问题，现会回退到默认紫色并保留标签名称与分配关系 ([#13573](https://github.com/getpaseo/paseo/pull/13573))
+- 修复 Android 正式版中独立数学公式块（`$$ ... $$`）渲染为空白的问题 ([#13479](https://github.com/getpaseo/paseo/pull/13479))
+- 修复 Android 端 Markdown 表格单元格内的文本无法选中或复制的问题 ([#13466](https://github.com/getpaseo/paseo/pull/13466)，贡献者：[@LiebeLee](https://github.com/LiebeLee))
+- 修复 Android 端内联 Composer 在增减行数时短暂闪烁空白帧或跳动的问题 ([#13430](https://github.com/getpaseo/paseo/pull/13430))
+- 修复在文件编辑器中按 `Cmd+/`（或 `Ctrl+/`）无法为 TypeScript、JavaScript、JSX/TSX、Python、Go、Rust、CSS、HTML、Markdown、YAML 等语言切换注释的问题 ([#6076](https://github.com/getpaseo/paseo/pull/6076)，贡献者：[@3ae3ae](https://github.com/3ae3ae))
+- 修复宽窗口下打开或关闭侧边面板移动 Composer 后，Web 端与桌面端的斜杠命令选择器仍停留在原位的问题 ([#13482](https://github.com/getpaseo/paseo/pull/13482))
+- 修复 Web 端和桌面端终端向 Pi 等 CLI 程序的输入中泄漏调色板颜色查询响应的问题 ([#13421](https://github.com/getpaseo/paseo/pull/13421))
+- 修复语音模式下在用户说话期间到达或空转写轮次之后的语音回复被丢弃的问题 ([#13393](https://github.com/getpaseo/paseo/pull/13393))
+- 修复启用终端 Agent 钩子时，Claude Code 终端在权限或提问对话框处等待输入期间仍显示为运行中的问题 ([#13177](https://github.com/getpaseo/paseo/pull/13177))
+- 修复对话时间线中 Codex 网页搜索条目未显示返回结果标题和链接的问题 ([#12246](https://github.com/getpaseo/paseo/pull/12246)，贡献者：[@luoph](https://github.com/luoph), [@RRD-dev](https://github.com/RRD-dev))
+- 修复 Provider 回显省略客户端消息 ID 时，Codex 引导跟进消息在时间线中重复显示的问题 ([#13571](https://github.com/getpaseo/paseo/pull/13571)，贡献者：[@iqshen](https://github.com/iqshen))
+- 修复模型请求不再产生事件或收到不支持的扩展对话框请求时，Oh My Pi (OMP) 轮次一直停留在运行状态的问题 ([#13163](https://github.com/getpaseo/paseo/pull/13163)，贡献者：[@r-moiseev](https://github.com/r-moiseev))
+- 修复 OpenCode 在响应被过滤或模型目录上下文上限查询失败时丢失步骤上下文用量更新的问题 ([#13230](https://github.com/getpaseo/paseo/pull/13230)，贡献者：[@chanhopk](https://github.com/chanhopk))
+- 修复 Claude Code 后台任务通知在 **导入会话** 预览中覆盖用户提示词的问题 ([#13425](https://github.com/getpaseo/paseo/pull/13425)，贡献者：[@wzh4464](https://github.com/wzh4464))
+- 修复包含大型系统提示词的 Pi 会话在 **导入会话** 中显示为无标题的问题 ([#13577](https://github.com/getpaseo/paseo/pull/13577))
+- 修复 Linux 上通过 Flatpak 安装的 Zed 未出现在 **选择编辑器** 列表中的问题 ([#5718](https://github.com/getpaseo/paseo/pull/5718))
+- 修复归档后遗留在 Paseo worktree 根目录下的目录在 **项目** 建议中被单独列出的问题 ([#13330](https://github.com/getpaseo/paseo/pull/13330)，贡献者：[@tic-top](https://github.com/tic-top))
+- 修复 GitLab 和 Gitea 合并请求刷新失败时仅报告通用 CLI 命令错误、未指出具体异常响应字段的问题 ([#13593](https://github.com/getpaseo/paseo/pull/13593))
+- 修复 `paseo run --output-schema` 在 Muse 等未声明原生结构化输出支持的插件 Provider 上失败的问题 ([#13494](https://github.com/getpaseo/paseo/pull/13494))
+- 修复 Web 端和桌面端插件时间线卡片中无换行的长文本溢出卡片边界的问题 ([#13275](https://github.com/getpaseo/paseo/pull/13275)，贡献者：[@alfred0zhu](https://github.com/alfred0zhu))
+- 修复仅提供基础语言翻译时，使用地区语言标签的插件概览回退为英文的问题 ([#13343](https://github.com/getpaseo/paseo/pull/13343)，贡献者：[@sobamemil](https://github.com/sobamemil))
+- 修复桌面端和 Web 端悬停侧边栏工作区行后，已被移出缓存的工作区仍滞留在内存中的问题 ([#13412](https://github.com/getpaseo/paseo/pull/13412))
+- 修复在超过十个缓存工作区之间切换时 Paseo 桌面端为浏览器新标签页请求输出 `MaxListenersExceededWarning` 警告的问题 ([#13499](https://github.com/getpaseo/paseo/pull/13499)，贡献者：[@feltrindavide](https://github.com/feltrindavide))
 
 ## 0.21.5 - 2026-12-15
 
