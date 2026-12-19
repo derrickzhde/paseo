@@ -1,8 +1,8 @@
-import { rmSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderSnapshotManager } from "./provider-snapshot-manager.js";
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { ProviderConnections } from "./provider-connections.js";
 
@@ -18,7 +18,7 @@ const create = {
 } as const;
 const roots: string[] = [];
 async function setup() {
-  const home = mkdtempSync(join(tmpdir(), "paseo-connections-"));
+  const home = createTempDirSync("paseo-connections-");
   roots.push(home);
   const file = join(home, "key");
   writeFileSync(file, Buffer.alloc(32, 42), { mode: 0o600 });
@@ -26,7 +26,7 @@ async function setup() {
   return { home, file, store: await ProviderConnections.open(home) };
 }
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) removeTempDirSync(root);
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -40,9 +40,9 @@ describe("managed API connections", () => {
       providerOverrides: { claude: { enabled: false } },
     });
     try {
-      expect(manager.listProviderEnvironments().some((entry) => entry.label === create.label)).toBe(
-        false,
-      );
+      expect(
+        (await manager.listProviderEnvironments()).some((entry) => entry.label === create.label),
+      ).toBe(false);
       expect((await manager.resolveTargetUsageScope({ provider: create.id })) === null).toBe(true);
       expect((await manager.resolveUsageLaunch(create.id)) === undefined).toBe(true);
       expect(await manager.isProviderActiveForUsage("claude", { forceRefresh: true })).toBe(false);

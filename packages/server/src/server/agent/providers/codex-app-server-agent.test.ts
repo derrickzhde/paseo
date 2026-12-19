@@ -220,6 +220,49 @@ function createFakeCodexAppServerProcess(spawn: () => ChildProcessWithoutNullStr
   };
 }
 
+test.each(["create", "resume"] as const)(
+  "keeps Paseo caller identity in the Codex shell policy on %s",
+  async (operation) => {
+    const appServer = createFakeCodexAppServer();
+    const processPort = createFakeCodexAppServerProcess(() => appServer.child);
+    let spawnArgs: string[] | undefined;
+    const provider = new CodexAppServerAgentClient(createTestLogger(), undefined, {
+      appServerProcess: {
+        ...processPort,
+        spawn: ({ args }) => {
+          spawnArgs = args;
+          return appServer.child;
+        },
+      },
+    });
+    const internals = castInternals<{
+      goalsEnabledPromise: Promise<boolean> | null;
+      autoReviewEnabledPromise: Promise<boolean> | null;
+    }>(provider);
+    internals.goalsEnabledPromise = Promise.resolve(false);
+    internals.autoReviewEnabledPromise = Promise.resolve(false);
+    const agentId = "00000000-0000-4000-8000-000000000301";
+    const launchContext = { agentId, env: { PASEO_AGENT_ID: agentId } };
+    const session =
+      operation === "create"
+        ? await provider.createSession(createConfig(), launchContext)
+        : await provider.resumeSession(
+            { sessionId: "saved-thread" },
+            createConfig(),
+            launchContext,
+          );
+    try {
+      expect(spawnArgs).toEqual([
+        "app-server",
+        "-c",
+        `shell_environment_policy.set.PASEO_AGENT_ID="${agentId}"`,
+      ]);
+    } finally {
+      await session.close();
+    }
+  },
+);
+
 async function startPublicSteeringSession(
   appServer: FakeCodexAppServer,
   resolveSlashCommandInvocation?: (prompt: AgentPromptInput) => Promise<{
@@ -1858,6 +1901,52 @@ process.stdin.on("data", (chunk) => {
 
 describe("Codex app-server provider", () => {
   test.each([
+    { persistSession: false, goalsEnabled: false },
+    { persistSession: true, goalsEnabled: true },
+  ])(
+    "exposes goals only for saved Codex sessions ($persistSession)",
+    async ({ persistSession, goalsEnabled }) => {
+      const appServer = createFakeCodexAppServer({
+        "skills/list": () => ({ data: [] }),
+      });
+      const launches: string[][] = [];
+      const client = new CodexAppServerAgentClient(
+        createTestLogger(),
+        {
+          command: {
+            mode: "replace",
+            argv: [process.execPath, "-e", 'console.log("codex-cli 0.171.0")', "--"],
+          },
+        },
+        {
+          appServerProcess: {
+            resolvePrefix: async () => ({ command: "codex", args: [] }),
+            spawn: ({ args }) => {
+              launches.push(args);
+              return appServer.child;
+            },
+          },
+        },
+      );
+      const session = await client.createSession(createConfig(), undefined, { persistSession });
+      try {
+        const commands = await session.listCommands();
+        expect({
+          launch: launches,
+          listed: commands.some((command) => command.name === "goal"),
+          handled: session.tryHandleOutOfBand("/goal review the changes") !== null,
+        }).toEqual({
+          launch: [goalsEnabled ? ["app-server", "--enable", "goals"] : ["app-server"]],
+          listed: goalsEnabled,
+          handled: goalsEnabled,
+        });
+      } finally {
+        await session.close();
+      }
+    },
+  );
+
+  test.each([
     ["0.114.0", "auto"],
     ["0.128.0", "auto-review"],
   ])("reads the wrapped Codex version %s to select the default mode", async (version, mode) => {
@@ -2495,6 +2584,34 @@ describe("Codex app-server provider", () => {
     },
   );
 
+  test.each([
+    { name: "Compare two projects", expectedTitle: "Compare two projects" },
+    { name: "  升级多智能体协作配置  ", expectedTitle: "升级多智能体协作配置" },
+    { name: null, expectedTitle: undefined },
+    { name: "   ", expectedTitle: undefined },
+  ])("imports the native Codex thread name: $name", async ({ name, expectedTitle }) => {
+    const appServer = createFakeCodexAppServer({
+      "thread/resume": () => ({
+        thread: { id: "native-thread", name },
+        model: "gpt-5.4",
+        reasoningEffort: "medium",
+      }),
+    });
+    const provider = createProviderWithFakeAppServer(appServer);
+    const config = createConfig({ model: undefined, thinkingOptionId: undefined });
+    const imported = await provider.importSession(
+      { providerHandleId: "native-thread", cwd: config.cwd! },
+      { config, storedConfig: config },
+    );
+
+    try {
+      expect(imported.config.title).toBe(expectedTitle);
+      appServer.assertNoErrors();
+    } finally {
+      await imported.session.close();
+    }
+  });
+
   test("provider persistence leaves options owned by the stored agent config", async () => {
     const appServer = createFakeCodexAppServer();
     const provider = createProviderWithFakeAppServer(appServer);
@@ -2653,7 +2770,10 @@ describe("Codex app-server provider", () => {
     const session = await createProviderWithFakeAppServer(appServer).createSession(
       createConfig({
         mcpServers: {
-          paseo: { type: "http", url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1" },
+          paseo: {
+            type: "http",
+            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
+          },
           "plugin-tool": { type: "stdio", command: "node", args: ["server.js"] },
         },
       }),
@@ -2665,7 +2785,7 @@ describe("Codex app-server provider", () => {
         ?.config;
       expect(startConfig).toEqual({
         "mcp_servers.paseo": {
-          url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1",
+          url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
         },
         "mcp_servers.plugin-tool": {
           command: "node",
@@ -2703,7 +2823,10 @@ describe("Codex app-server provider", () => {
     const session = await createProviderWithFakeAppServer(appServer).createSession(
       createConfig({
         mcpServers: {
-          paseo: { type: "http", url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1" },
+          paseo: {
+            type: "http",
+            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
+          },
           "my.dotted": { type: "http", url: "http://127.0.0.1:8080/mcp" },
         },
       }),
@@ -2716,7 +2839,7 @@ describe("Codex app-server provider", () => {
       expect(startConfig).toEqual({
         mcp_servers: {
           paseo: {
-            url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1",
+            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
           },
           "my.dotted": {
             url: "http://127.0.0.1:8080/mcp",
@@ -2737,7 +2860,10 @@ describe("Codex app-server provider", () => {
       createConfig({
         modeId: "auto",
         mcpServers: {
-          paseo: { type: "http", url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1" },
+          paseo: {
+            type: "http",
+            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
+          },
         },
         toolPolicy: buildVoiceModeToolPolicy(undefined),
       }),
@@ -2749,7 +2875,7 @@ describe("Codex app-server provider", () => {
         ?.config;
       expect(startConfig).toEqual({
         "mcp_servers.paseo": {
-          url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1",
+          url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
           tools: { speak: { approval_mode: "approve" } },
         },
       });
@@ -3394,6 +3520,135 @@ describe("Codex app-server provider", () => {
     } finally {
       await session.close();
     }
+  });
+
+  test("offers the persistence choices from a Codex MCP elicitation and returns the selected one", async () => {
+    const appServer = createFakeCodexAppServer();
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      null,
+      createTestLogger(),
+      async () => appServer.child,
+    );
+
+    await session.connect();
+    const permissionRequested = waitForNextPermission(session);
+    appServer.requestMcpElicitation({
+      threadId: "thread-1",
+      turnId: "turn-1",
+      serverName: "computer-use",
+      message: "Allow Computer Use to use Safari?",
+      requestedSchema: { type: "object", properties: {} },
+      _meta: { connector_id: "computer-use", persist: ["session", "always", "forever"] },
+    });
+
+    const permission = await permissionRequested;
+    expect(permission.request.actions).toEqual([
+      { id: "deny", label: "Deny", behavior: "deny", variant: "danger", intent: "dismiss" },
+      {
+        id: "mcp_persist_session",
+        label: "Allow for this session",
+        behavior: "allow",
+        variant: "secondary",
+      },
+      { id: "mcp_persist_always", label: "Always allow", behavior: "allow", variant: "secondary" },
+      { id: "allow_once", label: "Allow once", behavior: "allow", variant: "primary" },
+    ]);
+    await session.respondToPermission(permission.request.id, {
+      behavior: "allow",
+      selectedActionId: "mcp_persist_always",
+    });
+
+    await expect(appServer.waitForMcpElicitationDecision()).resolves.toEqual({
+      action: "accept",
+      content: {},
+      _meta: { persist: "always" },
+    });
+    appServer.resolvesMcpElicitation();
+    appServer.assertNoErrors();
+    await session.close();
+  });
+
+  test("offers a single persistence choice from a Codex MCP elicitation", async () => {
+    const appServer = createFakeCodexAppServer();
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      null,
+      createTestLogger(),
+      async () => appServer.child,
+    );
+
+    await session.connect();
+    const permissionRequested = waitForNextPermission(session);
+    appServer.requestMcpElicitation({
+      threadId: "thread-1",
+      turnId: "turn-1",
+      serverName: "computer-use",
+      message: "Allow Computer Use to use Safari?",
+      requestedSchema: { type: "object", properties: {} },
+      _meta: { connector_id: "computer-use", persist: "session" },
+    });
+
+    const permission = await permissionRequested;
+    expect(permission.request.actions).toEqual([
+      { id: "deny", label: "Deny", behavior: "deny", variant: "danger", intent: "dismiss" },
+      {
+        id: "mcp_persist_session",
+        label: "Allow for this session",
+        behavior: "allow",
+        variant: "secondary",
+      },
+      { id: "allow_once", label: "Allow once", behavior: "allow", variant: "primary" },
+    ]);
+    await session.respondToPermission(permission.request.id, {
+      behavior: "allow",
+      selectedActionId: "mcp_persist_session",
+    });
+
+    await expect(appServer.waitForMcpElicitationDecision()).resolves.toEqual({
+      action: "accept",
+      content: {},
+      _meta: { persist: "session" },
+    });
+    appServer.resolvesMcpElicitation();
+    appServer.assertNoErrors();
+    await session.close();
+  });
+
+  test("replies without persistence when the user allows a Codex MCP elicitation once", async () => {
+    const appServer = createFakeCodexAppServer();
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      null,
+      createTestLogger(),
+      async () => appServer.child,
+    );
+
+    await session.connect();
+    const permissionRequested = waitForNextPermission(session);
+    appServer.requestMcpElicitation({
+      threadId: "thread-1",
+      turnId: "turn-1",
+      serverName: "computer-use",
+      message: "Allow Computer Use to use Safari?",
+      requestedSchema: { type: "object", properties: {} },
+      _meta: { connector_id: "computer-use", persist: ["session", "always"] },
+    });
+
+    const permission = await permissionRequested;
+    await session.respondToPermission(permission.request.id, {
+      behavior: "allow",
+      selectedActionId: "allow_once",
+    });
+
+    await expect(appServer.waitForMcpElicitationDecision()).resolves.toEqual({
+      action: "accept",
+      content: {},
+      _meta: null,
+    });
+    appServer.resolvesMcpElicitation();
+    appServer.assertNoErrors();
+    await session.close();
   });
 
   test("initializes Codex app-server without making Paseo the request originator", async () => {
@@ -4402,7 +4657,10 @@ describe("Codex app-server provider", () => {
           daemonAppendSystemPrompt: "Daemon instructions",
           pluginAppendSystemPrompt: ["Plugin instructions"],
           mcpServers: {
-            paseo: { type: "http", url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1" },
+            paseo: {
+              type: "http",
+              url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
+            },
           },
         }),
         null,
@@ -4458,7 +4716,7 @@ describe("Codex app-server provider", () => {
         expect.objectContaining({
           ...customCodexConfig,
           "mcp_servers.paseo": expect.objectContaining({
-            url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1",
+            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
           }),
         }),
       ]);
@@ -6303,7 +6561,10 @@ describe("Codex app-server provider", () => {
     }
   });
 
-  test("returns only the latest assistant item without its visual boundary", async () => {
+  test.each([
+    { boundary: "the first content delta", chunks: ["  ", "  ", "npm test"] },
+    { boundary: "item completion", chunks: ["  ", "  "] },
+  ])("preserves split indentation through $boundary", async ({ chunks }) => {
     const appServer = createFakeCodexAppServer();
     const session = new CodexAppServerAgentSession(
       createConfig({ cwd: "/workspace/project" }),
@@ -6325,16 +6586,19 @@ describe("Codex app-server provider", () => {
       appServer.says({
         threadId: "thread-1",
         itemId: "second-parent-message",
-        text: "Second report.",
-        chunks: ["", "Second report."],
+        text: "    npm test",
+        chunks,
       });
       await new Promise<void>((resolve) => setImmediate(resolve));
       appServer.completeTurn();
       await new Promise<void>((resolve) => setImmediate(resolve));
 
       const result = await resultPromise;
-      expect(result.finalText).toBe("Second report.");
-      expect(result.finalText).not.toContain("---");
+      expect(result.finalText).toBe("    npm test");
+      expect(result.timeline.filter((item) => item.type === "assistant_message")).toEqual([
+        { type: "assistant_message", messageId: "first-parent-message", text: "First report." },
+        { type: "assistant_message", messageId: "second-parent-message", text: "    npm test" },
+      ]);
       appServer.assertNoErrors();
     } finally {
       await session.close();
@@ -8512,6 +8776,33 @@ describe("Codex app-server provider", () => {
     }
   });
 
+  test.each([
+    { info: { httpConnectionFailed: { httpStatusCode: 503 } }, code: "httpConnectionFailed" },
+    { info: "serverOverloaded", code: "serverOverloaded" },
+    { info: null, code: undefined },
+    { info: {}, code: undefined },
+    { info: { one: 1, two: 2 }, code: undefined },
+  ])(
+    "forwards only the failure variant of $info as the turn_failed code",
+    async ({ info, code }) => {
+      const { appServer, session, terminalEvent } = await startCompactionTurnTest();
+
+      try {
+        appServer.completeTurn({
+          status: "failed",
+          error: { message: "Request failed.", codexErrorInfo: info },
+        });
+        const event = await terminalEvent;
+
+        expect(event).toMatchObject({ type: "turn_failed", error: "Request failed." });
+        expect((event as Extract<AgentStreamEvent, { type: "turn_failed" }>).code).toBe(code);
+        appServer.assertNoErrors();
+      } finally {
+        await session.close();
+      }
+    },
+  );
+
   test("emits and dedupes Codex thread/compacted notifications", async () => {
     const session = createSession();
     session.activeForegroundTurnId = null;
@@ -10128,7 +10419,7 @@ describe("Codex app-server provider", () => {
     ]);
   });
 
-  test("emits a markdown divider when a new Codex assistant item starts after the previous one completed", async () => {
+  test("does not prepend a markdown divider when a new Codex assistant item starts", async () => {
     const session = createSession();
     const events: AgentStreamEvent[] = [];
     session.subscribe((event) => events.push(event));
@@ -10169,7 +10460,7 @@ describe("Codex app-server provider", () => {
         item: {
           type: "assistant_message",
           messageId: "assistant-item-4",
-          text: "\n\n---\n\nCI is still cooking. I’m staying on the current run rather than jumping around, because the first red job will tell us exactly whether anything else needs work.",
+          text: "CI is still cooking. I’m staying on the current run rather than jumping around, because the first red job will tell us exactly whether anything else needs work.",
         },
       },
     ]);

@@ -49,6 +49,7 @@ interface WebOverlayEntry {
   restoreFocus: FocusTarget | null;
   openerElement: Element | null;
   manageFocus: boolean;
+  initialFocus: "first-control" | "container";
 }
 
 const MAX_FOCUS_TRAP_BOUNCES = 4;
@@ -182,7 +183,8 @@ function recordFocusTrapAttempt(entry: WebOverlayEntry): void {
 function enforceFocusWithinOverlay(entry: WebOverlayEntry, scope: HTMLElement): void {
   isEnforcingWebOverlayFocus = true;
   try {
-    focusFirstElement(scope);
+    if (entry.initialFocus === "container") scope.focus();
+    else focusFirstElement(scope);
   } finally {
     isEnforcingWebOverlayFocus = false;
   }
@@ -373,6 +375,7 @@ export function useOverlayKeys({
   keys,
   onKeyDown,
   manageFocus = true,
+  initialFocus = "first-control",
   restoreFocusRef: preferredRestoreFocusRef,
 }: OverlayRegistration) {
   const scopeRef = useRef<HTMLElement | null>(null);
@@ -434,10 +437,11 @@ export function useOverlayKeys({
       restoreFocus: capturedFocusRef.current?.restoreFocus ?? null,
       openerElement: capturedFocusRef.current?.openerElement ?? null,
       manageFocus,
+      initialFocus,
     };
     removeEntryRef.current = addWebOverlay(entry);
     registeredRef.current = true;
-  }, [manageFocus]);
+  }, [initialFocus, manageFocus]);
 
   const setScope = useCallback(
     (node: unknown) => {

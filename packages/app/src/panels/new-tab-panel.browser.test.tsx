@@ -21,6 +21,7 @@ import {
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { useSessionStore } from "@/stores/session-store";
 import { NewTabLauncherProvider } from "@/workspace-tabs/launcher";
+import { workspaceRef } from "@/workspace/ref";
 import { newTabPanelRegistration } from "./new-tab-panel";
 
 vi.mock("expo-router", async (importOriginal) => ({
@@ -198,8 +199,7 @@ const PANE_FOCUS_VALUE = {
 
 const PANE_VALUE = {
   host: "main" as const,
-  serverId: SERVER_ID,
-  workspaceId: WORKSPACE_ID,
+  workspace: workspaceRef(SERVER_ID, WORKSPACE_ID),
   tabId: TAB_ID,
   target: { kind: "new_tab" as const },
   openTab: noop,
