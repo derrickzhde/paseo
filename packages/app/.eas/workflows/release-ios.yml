@@ -1,11 +1,7 @@
 name: Release iOS
 
 on:
-  push:
-    tags:
-      - "v*"
-      - "!v*-rc.*"
-      - "!v*-beta.*"
+  # The GitHub iOS router dispatches exactly one backend per release tag.
   workflow_dispatch: {}
 
 jobs:

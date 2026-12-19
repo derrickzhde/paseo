@@ -1,8 +1,7 @@
 name: Resubmit iOS for App Store review
 
-# Standalone trigger for the App Store review submission step. The iOS binary
-# is already uploaded to TestFlight via the EAS GitHub app's tag-push build;
-# this workflow runs fastlane ios submit_review without rebuilding or
+# The fork's iOS TestFlight workflow already uploaded the binary.
+# This optional workflow runs fastlane ios submit_review without rebuilding or
 # re-uploading. By default (replace_in_review=false) it skips cleanly if
 # another App Store review is already in flight; pass replace_in_review=true
 # to cancel an in-flight review and submit an urgent replacement.

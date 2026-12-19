@@ -15,6 +15,7 @@ import { relative as relativePath } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { checkAccess, iosRelease, selectBackend } from "./ios-release.mjs";
 import { PUBLISH_WORKSPACES } from "./publish-release-packages.mjs";
 
 const repoRoot = new URL("../", import.meta.url);
@@ -550,12 +551,215 @@ test("CI and desktop packaging verify release branches isolated from main traffi
   }
 });
 
+const iosWorkflowPath = new URL(".github/workflows/ios-testflight.yml", repoRoot);
+
+function expoUsageFixture(used) {
+  const appleTeam = { id: "team" };
+  const appleAppIdentifier = { bundleIdentifier: "com.halocloudnet.paseo" };
+  return {
+    meActor: { __typename: "User" },
+    app: {
+      byId: {
+        slug: "voice-mobile",
+        ownerAccount: {
+          name: "changsha-huanhui-yingchen-network-technology-coltd",
+          viewerUserPermission: { role: "DEVELOPER" },
+          usageMetrics: {
+            byBillingPeriod: {
+              billingPeriod: { start: "2026-12-01", end: "2027-01-01" },
+              planMetrics: [
+                { serviceMetric: "LOCAL_BUILDS", metricType: "BUILD", value: 0, limit: 10 },
+                {
+                  serviceMetric: "BUILDS",
+                  metricType: "BUILD",
+                  value: 15,
+                  limit: 30,
+                  platformBreakdown: { ios: { value: used, limit: 15 } },
+                },
+              ],
+            },
+          },
+        },
+        iosAppCredentials: [
+          {
+            appleAppIdentifier,
+            appStoreConnectApiKeyForSubmissions: { appleTeam },
+            iosAppBuildCredentialsList: [
+              {
+                distributionCertificate: {
+                  appleTeam,
+                  validityNotBefore: "2026-08-25",
+                  validityNotAfter: "2027-08-25",
+                },
+                provisioningProfile: {
+                  appleTeam,
+                  appleAppIdentifier,
+                  expiration: "2027-08-25",
+                  status: "active",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+test("iOS chooses one builder from the current platform allowance, never the aggregate", () => {
+  const now = Date.parse("2026-12-19");
+  const available = checkAccess(expoUsageFixture(14), now);
+  const exhausted = checkAccess(expoUsageFixture(15), now);
+  assert.equal(selectBackend("auto", available, []), "eas");
+  assert.equal(selectBackend("auto", exhausted, []), "github");
+  assert.equal(selectBackend("github", available, []), "github");
+  assert.throws(() => selectBackend("eas", exhausted, []), /no included/);
+  for (const status of ["IN_PROGRESS", "FINISHED", "ERRORED"]) {
+    assert.throws(() => selectBackend("auto", exhausted, [{ status }]), /unused/);
+  }
+  assert.throws(() => checkAccess(expoUsageFixture(null), now), /allowance/);
+  assert.throws(() => checkAccess(expoUsageFixture(0), Date.parse("2027-01-01")), /billing/);
+});
+
+test("iOS preflight stops on wrong owner, expired signing, inactive profile or missing submit key", () => {
+  const data = expoUsageFixture(15);
+  const check = () => checkAccess(data, Date.parse("2026-12-19"));
+  const app = data.app.byId;
+  const credentials = app.iosAppCredentials[0];
+  const signing = credentials.iosAppBuildCredentialsList[0];
+  credentials.appStoreConnectApiKeyForSubmissions = null;
+  assert.throws(check, /EAS Submit/);
+  signing.provisioningProfile.status = "invalid";
+  assert.throws(check, /provisioning profile/);
+  signing.distributionCertificate.validityNotAfter = "2026-12-19";
+  assert.throws(check, /certificate/);
+  app.ownerAccount.name = "another-owner";
+  assert.throws(check, /organization/);
+});
+
+test("iOS validation reads metadata without returning a build route or printing Expo errors", () => {
+  const mock = `
+    Date.now = () => Date.parse("2026-12-19");
+    globalThis.fetch = async (url, request) => {
+      const { query } = JSON.parse(request.body);
+      if (url !== "https://api.expo.dev/graphql" || !query.trim().startsWith("query ") ||
+          /certificateP12|certificatePassword|keyP8|provisioningProfile\\s*\\{[^}]*provisioningProfile/.test(query)) {
+        throw new Error("Unexpected request");
+      }
+      const data = ${JSON.stringify(expoUsageFixture(15))};
+      const errors = process.env.REJECT ? [{message: "sensitive upstream message"}] : undefined;
+      return Response.json({data, errors});
+    };
+  `;
+  function validate(reject) {
+    return spawnSync(
+      process.execPath,
+      ["--import", `data:text/javascript,${encodeURIComponent(mock)}`, "scripts/ios-release.mjs"],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: { EXPO_TOKEN: "test-only", IOS_MODE: "validate", REJECT: reject },
+      },
+    );
+  }
+  const valid = validate("");
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /iOS build usage: 15\/15/);
+  assert.doesNotMatch(valid.stdout, /via (github|eas)|test-only/);
+  const rejected = validate("1");
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /Expo preflight failed/);
+  assert.doesNotMatch(rejected.stdout + rejected.stderr, /sensitive upstream message|test-only/);
+});
+
+test("iOS routes exact stable and beta tag versions using the native build slots", () => {
+  assert.deepEqual(iosRelease("0.21.7", "refs/tags/v0.21.7"), {
+    workflow: "release-ios.yml",
+    version: "0.21.7",
+    build: "21007999",
+  });
+  assert.deepEqual(iosRelease("0.21.7-beta.1", "refs/tags/v0.21.7-beta.1"), {
+    workflow: "release-ios-beta.yml",
+    version: "0.21.7",
+    build: "21007001",
+  });
+  assert.equal(iosRelease("0.15.3", "refs/tags/v0.15.3").build, "15004000");
+  for (const tag of ["v0.21.8", "v0.21.7-rc.1", "desktop-v0.21.7", "v0.21.7-beta.1"]) {
+    assert.throws(() => iosRelease("0.21.7", `refs/tags/${tag}`));
+  }
+  assert.throws(() => iosRelease("0.21.7-beta.01", "refs/tags/v0.21.7-beta.01"));
+});
+
+test("iOS validation cannot start a release, and reruns cannot replay a delivery", () => {
+  const router = readFileSync(iosWorkflowPath, "utf8");
+  const jobs = jobBlocks(router);
+  const check = jobs.get("preflight").join("\n");
+  const deliver = jobs.get("deliver").join("\n");
+  assert.match(router, /default: validate/);
+  assert.match(router, /group: ios-testflight-\$\{\{ github.ref \}\}\s+cancel-in-progress: false/);
+  assert.match(check, /git merge-base --is-ancestor HEAD refs\/remotes\/origin\/main/);
+  assert.doesNotMatch(check, /eas (build|submit|workflow:run)|npm ci/);
+  const condition = /^    if: (.*)$/m.exec(deliver)[1];
+  const allowed = (backend, attempt) =>
+    runInNewContext(condition, {
+      github: { run_attempt: attempt },
+      needs: { preflight: { outputs: { backend } } },
+    });
+  assert.equal(allowed("", 1), false);
+  for (const backend of ["github", "eas"]) {
+    assert.equal(allowed(backend, 1), true);
+    assert.equal(allowed(backend, 2), false);
+  }
+  assert.match(deliver, /workflow:run "\$EAS_WORKFLOW" --ref "\$GITHUB_SHA".*--wait/);
+  assert.match(deliver, /build --local --platform ios --profile production .*--output "\$IPA"/);
+  assert.match(
+    deliver,
+    /codesign --verify[\s\S]+CFBundleVersion[\s\S]+eas submit --platform ios --profile production --path "\$IPA"/,
+  );
+  assert.equal(deliver.match(/eas submit /g)?.length, 1);
+  assert.doesNotMatch(deliver, /--auto-submit|--latest|--groups|submit_review|continue-on-error/);
+});
+
+test("iOS blocks a second delivery after the build step started, including a lost response", () => {
+  const router = readFileSync(iosWorkflowPath, "utf8");
+  const script = router
+    .split("name: Check prior attempts for this tag")[1]
+    .split("run: |\n")[1]
+    .split("\n      - name:")[0];
+  const mock = `
+    function gh() {
+      case "$3" in
+        */workflows/*) printf '1\\tTestFlight refs/tags/v1.2.3\\n2\\tTestFlight refs/tags/v1.2.3\\n';;
+        */runs/1/jobs*) echo "$PREVIOUS_STEP";;
+        *) exit 1;;
+      esac
+    }
+  `;
+  function run(id, previous) {
+    return spawnSync("bash", ["-c", mock + script], {
+      encoding: "utf8",
+      env: {
+        GITHUB_REPOSITORY: "example/test",
+        GITHUB_REF: "refs/tags/v1.2.3",
+        GITHUB_RUN_ID: id,
+        PREVIOUS_STEP: previous,
+      },
+    });
+  }
+  assert.equal(run("2", "").status, 0);
+  assert.match(run("2", "Start iOS build").stdout, /already started/);
+  assert.notEqual(run("2", "Start iOS build").status, 0);
+  assert.notEqual(run("3", "").status, 0);
+});
+
 test("stable and beta iOS releases upload once to TestFlight without review or external distribution", () => {
   for (const workflow of ["release-ios.yml", "release-ios-beta.yml"]) {
     const source = readFileSync(
       new URL(`packages/app/.eas/workflows/${workflow}`, repoRoot),
       "utf8",
     );
+    assert.match(source, /^  workflow_dispatch: \{\}$/m);
+    assert.doesNotMatch(source, /^  (?:push|schedule|pull_request):/m);
     const jobs = jobBlocks(source);
     assert.deepEqual(
       [...jobs.keys()],
