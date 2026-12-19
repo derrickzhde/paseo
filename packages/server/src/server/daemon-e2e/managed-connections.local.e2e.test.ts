@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 import { DaemonClient } from "../test-utils/daemon-client.js";
 import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
+import { createTempDir, removeTempDir } from "../../test-utils/temp-dir.js";
 
 // Exercise the installed CLIs with isolated homes and a loopback Messages / Responses server.
 // Match only the user prompts we sent. No provider logs, transcripts or request bodies are saved.
@@ -75,10 +75,10 @@ function reply(response: ServerResponse, provider: string, model: string, seq: n
 test.each(["claude", "codex"] as const)(
   "a queued %s switch and a reopen use the new credentials and retain the native session",
   async (provider) => {
-    const root = await mkdtemp(join(tmpdir(), "paseo-native-switch-"));
+    const root = await createTempDir("paseo-native-switch-");
     onTestFinished(async () => {
       vi.unstubAllEnvs();
-      await rm(root, { recursive: true, force: true });
+      await removeTempDir(root);
     });
     for (const key of ["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) {
       const dir = join(root, key);

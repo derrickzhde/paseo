@@ -1627,24 +1627,6 @@ test("fork release tags never publish @getpaseo npm packages", () => {
   );
 });
 
-test("fork runs never plan or publish Nightly releases", () => {
-  const nightly = loadWorkflowYaml(".github/workflows/nightly.yml");
-  assert.match(nightly.jobs.plan.if, /^github\.repository == 'getpaseo\/paseo' && /);
-  for (const [id, job] of Object.entries(nightly.jobs)) {
-    if (id === "plan") continue;
-    const needs = Array.isArray(job.needs) ? job.needs : [job.needs];
-    assert.ok(needs.includes("plan"), `${id} must wait for the guarded plan job`);
-  }
-});
-
-test("fork release tags never publish GitHub APK releases", () => {
-  const apk = loadWorkflowYaml(".github/workflows/android-apk-release.yml");
-  assert.deepEqual(Object.keys(apk.jobs), ["ensure-release", "publish-android-apk"]);
-  for (const job of Object.values(apk.jobs)) {
-    assert.match(job.if, /^\$\{\{ github\.repository == 'getpaseo\/paseo' && /);
-  }
-});
-
 test("no Nix workflow can write to the repository or self-heal the hash", () => {
   assert.equal(
     existsSync(new URL(".github/workflows/nix-update-hash.yml", repoRoot)),

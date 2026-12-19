@@ -111,8 +111,12 @@ function startedWorkflows(event) {
     .sort();
 }
 
+const UPSTREAM_REPOSITORY = "getpaseo/paseo";
+const FORK_REPOSITORY = "derrickzhde/paseo";
+
 // Evaluates a workflow job's `if:` expression. Missing context reads as undefined,
-// like GitHub's null, and upstream job results read from `needs`.
+// like GitHub's null, and upstream job results read from `needs`. The fork guards
+// publishers on the repository, so `github.repository` defaults to upstream's.
 function evaluateJobIf(expression, context) {
   const source = expression
     .trim()
@@ -132,6 +136,7 @@ function evaluateJobIf(expression, context) {
     vars: {},
     inputs: {},
     ...context,
+    github: { repository: UPSTREAM_REPOSITORY, ...context.github },
   });
 }
 
@@ -456,8 +461,11 @@ test("a Stable tag still starts every production release workflow", () => {
   );
 });
 
-test("release-ios-beta.yml is retired and a Beta tag launches no EAS iOS or npm workflows", () => {
-  assert.equal(workflows.has("packages/app/.eas/workflows/release-ios-beta.yml"), false);
+test("release-ios-beta.yml is only the fork iOS router's dispatch target and a Beta tag launches no EAS iOS or npm workflows", () => {
+  assert.deepEqual(
+    Object.keys(triggersOf(workflows.get("packages/app/.eas/workflows/release-ios-beta.yml"))),
+    ["workflow_dispatch"],
+  );
   const tag = "v0.21.4-beta.1";
   const started = startedWorkflows({ name: "push", tag });
   assert.deepEqual(
@@ -466,4 +474,47 @@ test("release-ios-beta.yml is retired and a Beta tag launches no EAS iOS or npm 
   );
   const github = { event_name: "push", ref: `refs/tags/${tag}`, ref_name: tag };
   assert.deepEqual(runningJobs(".github/workflows/npm-release.yml", { github }), []);
+});
+
+test("fork runs never plan a Nightly or publish npm or GitHub APK releases", () => {
+  const nightlyInputs = {
+    tag: NIGHTLY_TAG,
+    checkout_ref: "0123456789abcdef0123456789abcdef01234567",
+    nightly_version: NIGHTLY_VERSION,
+    nightly_commit: "0123456789abcdef0123456789abcdef01234567",
+    package: "@getpaseo/highlight",
+    dry_run: false,
+  };
+  const dispatch = {
+    repository: FORK_REPOSITORY,
+    event_name: "workflow_dispatch",
+    ref: "refs/heads/main",
+    ref_name: "main",
+    event: { inputs: nightlyInputs },
+  };
+  const tag = "v0.22.1";
+  const stableTag = {
+    repository: FORK_REPOSITORY,
+    event_name: "push",
+    ref: `refs/tags/${tag}`,
+    ref_name: tag,
+    event: {},
+  };
+  const schedule = { repository: FORK_REPOSITORY, event_name: "schedule", ref: "refs/heads/main" };
+  const nightly = ".github/workflows/nightly.yml";
+  const enabled = { NIGHTLY_PUBLISH: "true" };
+  assert.deepEqual(runningJobs(nightly, { github: schedule, vars: enabled }), []);
+  assert.deepEqual(runningJobs(nightly, { github: dispatch, vars: enabled }), []);
+  for (const path of [
+    ".github/workflows/npm-release.yml",
+    ".github/workflows/android-apk-release.yml",
+  ]) {
+    const needs = { "ensure-release": { result: "skipped" } };
+    assert.deepEqual(runningJobs(path, { github: stableTag, needs }), [], path);
+    assert.deepEqual(
+      runningJobs(path, { github: dispatch, inputs: nightlyInputs, needs }),
+      [],
+      path,
+    );
+  }
 });
