@@ -111,6 +111,7 @@ vi.mock("expo-router", () => ({
   router: {
     back: vi.fn(),
     canGoBack: vi.fn(() => false),
+    dismissTo: vi.fn(),
     navigate: vi.fn(),
     push: vi.fn(),
     replace: vi.fn(),
@@ -120,9 +121,11 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: vi.fn(() => ({})),
   usePathname: vi.fn(() => "/"),
   useRootNavigationState: vi.fn(() => ({ key: "root" })),
+  useNavigationContainerRef: vi.fn(() => ({ current: null, addListener: () => () => {} })),
   useRouter: vi.fn(() => ({
     back: vi.fn(),
     canGoBack: vi.fn(() => false),
+    dismissTo: vi.fn(),
     navigate: vi.fn(),
     push: vi.fn(),
     replace: vi.fn(),

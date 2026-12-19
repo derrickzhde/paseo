@@ -1,5 +1,16 @@
 import React from "react";
 
+// Real primitives for tests that mount their own navigator. NavigationContext stays the stub's
+// so useFocusEffect below sees the navigation object a test provides.
+export {
+  createNavigationContainerRef,
+  createNavigatorFactory,
+  NavigationContainer,
+  StackActions,
+  StackRouter,
+  useNavigationBuilder,
+} from "@react-navigation/native";
+
 export type ParamListBase = Record<string, object | undefined>;
 
 export interface NavigationContainerRefWithCurrent<T extends ParamListBase> {

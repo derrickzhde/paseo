@@ -30,7 +30,7 @@ export const usePathname = () => "/";
 export const useRootNavigationState = () => ({ key: "root" });
 export const useRouter = () => noopRouter;
 export const useNavigation = () => ({});
-export const useNavigationContainerRef = () => ({ current: null });
+export const useNavigationContainerRef = () => ({ current: null, addListener: () => noop });
 
 export const ExpoRoot = ({ children }: { children?: React.ReactNode }) => children ?? null;
 
