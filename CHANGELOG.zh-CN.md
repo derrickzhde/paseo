@@ -1,13 +1,24 @@
 # Changelog
 
-## 0.22.1 - 2026-12-19
+## 0.22.2 - 2026-12-20
 
-- **集成上游 v0.22.0 的 Fork 版本：** 包含 [上游 v0.22.0](https://github.com/getpaseo/paseo/releases/tag/v0.22.0)。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.22.1 的 Fork 版本：** 包含 [上游 v0.22.1](https://github.com/getpaseo/paseo/releases/tag/v0.22.1)。由于上游现在使用该版本号，fork 0.22.1 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
 - **保留的 fork 行为：** 数学公式渲染和复制、按模型的思考控制、手机 12/24 小时制、会话内切换 API 连接、托管 API 用量来源、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **本 fork 不发布 Nightly 版本：** 上游新增的 Nightly 通道只从上游发布。本 fork 只发布 Stable 版本，请将 **设置 → 关于 → 发布通道** 保持为 **Stable**。
+
+## 0.22.1 - 2026-12-19
+
+### 修复
+
+- 修复恢复包含嵌套子 Agent 的 Antigravity 会话时，Antigravity Provider 连接被关闭并中断所有 Antigravity Agent 的问题 ([#14026](https://github.com/getpaseo/paseo/pull/14026))
+- 修复子 Agent 在其自身的子 Agent 仍在被发现时被关闭，导致 Antigravity Provider 连接被关闭的问题 ([#14063](https://github.com/getpaseo/paseo/pull/14063))
+- 修复 iOS 和 Android 聊天消息中的 Markdown 文本在首次出现时短暂显示空白的问题 ([#13974](https://github.com/getpaseo/paseo/pull/13974))
+- 修复 iOS 和 Android 切换到落后的缓存聊天时视口闪现空白的问题 ([#14005](https://github.com/getpaseo/paseo/pull/14005))
+- 修复切换到落后超过一页的缓存聊天时，会先跳转到较早的轮次再显示最新消息的问题 ([#14005](https://github.com/getpaseo/paseo/pull/14005))
+- 修复使用 `@getpaseo/plugin` 或 `@getpaseo/protocol` 0.22.0 的插件在类型检查时出现 `Cannot find module 'zod-aot'` 错误的问题 ([#14061](https://github.com/getpaseo/paseo/pull/14061))
 
 ## 0.22.0 - 2026-12-18
 

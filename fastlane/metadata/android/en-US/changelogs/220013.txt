@@ -1,3 +1,6 @@
-- Fork release integrating upstream v0.22.0: Includes upstream v0.22.0. Download this fork from GitHub releases.
+Fixed
+- Fixed the Antigravity provider connection closing, which interrupted every Antigravity agent, when resuming a session with nested subagents
+- Fixed the Antigravity provider connection closing when a subagent is closed while its own subagent is still being discovered
+- Fixed Markdown text in iOS and Android chat messages briefly rendering blank when messages first appear
 
 Full notes: https://paseo.sh/changelog

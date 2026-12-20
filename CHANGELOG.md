@@ -1,13 +1,24 @@
 # Changelog
 
-## 0.22.1 - 2026-12-19
+## 0.22.2 - 2026-12-20
 
-- **Fork release integrating upstream v0.22.0:** Includes [upstream v0.22.0](https://github.com/getpaseo/paseo/releases/tag/v0.22.0). Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.22.1:** Includes [upstream v0.22.1](https://github.com/getpaseo/paseo/releases/tag/v0.22.1). The fork 0.22.1 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Changed
 
 - **Preserved fork behavior:** Math rendering and copying, per-model thinking controls, the phone 12/24-hour clock, switching API connections within a session, managed API usage sources, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **No Nightly builds from this fork:** Upstream's new Nightly channel publishes only from upstream. This fork publishes Stable releases, so keep **Settings → About → Release channel** on **Stable**.
+
+## 0.22.1 - 2026-12-19
+
+### Fixed
+
+- Fixed the Antigravity provider connection closing, which interrupted every Antigravity agent, when resuming a session with nested subagents ([#14026](https://github.com/getpaseo/paseo/pull/14026))
+- Fixed the Antigravity provider connection closing when a subagent is closed while its own subagent is still being discovered ([#14063](https://github.com/getpaseo/paseo/pull/14063))
+- Fixed Markdown text in iOS and Android chat messages briefly rendering blank when messages first appear ([#13974](https://github.com/getpaseo/paseo/pull/13974))
+- Fixed iOS and Android chats flashing a blank viewport when switching to a cached chat that is behind ([#14005](https://github.com/getpaseo/paseo/pull/14005))
+- Fixed chats jumping to an older turn before showing the latest messages when switching to a cached chat that is more than one page behind ([#14005](https://github.com/getpaseo/paseo/pull/14005))
+- Fixed `Cannot find module 'zod-aot'` type errors when type-checking plugins that use `@getpaseo/plugin` or `@getpaseo/protocol` 0.22.0 ([#14061](https://github.com/getpaseo/paseo/pull/14061))
 
 ## 0.22.0 - 2026-12-18
 
