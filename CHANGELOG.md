@@ -8,6 +8,7 @@
 
 - **Preserved fork behavior:** Math rendering and copying, per-model thinking controls, the phone 12/24-hour clock, switching API connections within a session, managed API usage sources, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
 - **No Nightly builds from this fork:** Upstream's new Nightly channel publishes only from upstream. This fork publishes Stable releases, so keep **Settings → About → Release channel** on **Stable**.
+
 ## 0.22.2 - 2026-12-21
 
 ### Added

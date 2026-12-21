@@ -8,6 +8,7 @@
 
 - **保留的 fork 行为：** 数学公式渲染和复制、按模型的思考控制、手机 12/24 小时制、会话内切换 API 连接、托管 API 用量来源、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
 - **本 fork 不发布 Nightly 版本：** 上游新增的 Nightly 通道只从上游发布。本 fork 只发布 Stable 版本，请将 **设置 → 关于 → 发布通道** 保持为 **Stable**。
+
 ## 0.22.2 - 2026-12-21
 
 ### 新增
