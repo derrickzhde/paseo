@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { z } from "zod";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
+import { HostDirectorySchema } from "@getpaseo/protocol/hosts";
 import { resolveWorkspaceIsolation } from "@getpaseo/protocol/workspace-isolation";
 import { ensureValidJson } from "../../json-utils.js";
 import { CompactUsageReportSchema, projectCompactUsageReport } from "./usage-projection.js";
@@ -1649,6 +1650,7 @@ function createToolCatalog(
       title: "List hosts",
       description: "Discover this host and registered destination hosts for fleet tools.",
       inputSchema: {},
+      outputSchema: HostDirectorySchema.shape,
     },
     async () => ({
       content: [],
@@ -3019,7 +3021,7 @@ function createToolCatalog(
     async ({ agentId: requestedAgentId }) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       const { cancelled } = await cancelAgentRunCommand(
-        { agentManager, logger: childLogger },
+        { agentManager, agentStorage, logger: childLogger },
         agentId,
       );
       return {
@@ -4056,9 +4058,10 @@ function createToolCatalog(
       description:
         "List agent profiles: named provider/model/mode bundles a human configured for specific " +
         "kinds of work. Read each profile's `notes` to pick the one that fits the task you're " +
-        "delegating, then copy its `provider`, `model`, `modeId`, `thinkingOptionId`, " +
-        "`systemPrompt` (as `settings.systemPrompt`), and `options` (as `settings.features`) " +
-        "into create_agent (there is no `profile` parameter). " +
+        "delegating, then map it into create_agent (there is no `profile` parameter): " +
+        "`provider` and `model` combined as `provider/model` go to `provider`, `modeId` to " +
+        "`settings.modeId`, `thinkingOptionId` to `settings.thinkingOptionId`, `systemPrompt` " +
+        "to `settings.systemPrompt`, and `options` to `settings.features`. " +
         "Returns an empty list if none are configured. When host usage reporting is enabled, " +
         "usage is keyed by report ID and matching profiles reference it in usageReportIds. " +
         "Factor usage, exhaustion, reset times and staleness into profile choice alongside notes.",

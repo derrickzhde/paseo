@@ -1,3 +1,7 @@
-- Fork release integrating upstream v0.22.1: Includes upstream v0.22.1. The fork 0.22.1 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
+Added
+- Added a built-in Mistral Vibe provider powered by vibe-acp with approval modes, per-model thinking levels, and setup and sign-in diagnostics
+- Added Mistral Vibe plan usage and extra usage tracking to the Usage modal
+- Added client.addSidebarFooterIcon and SidebarFooterIcon so plugins can add compact icon buttons with badges to the sidebar footer
+- Added support for workflow_v2 and future Hub trigger formats in paseo hub export and paseo hub run
 
 Full notes: https://paseo.sh/changelog

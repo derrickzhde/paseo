@@ -471,7 +471,6 @@
               ],
               "server/agent/providers/pi/extensions/index.test.ts": ["mkdtemp", "rm"],
               "server/agent/providers/pi/extensions/pi-subagents/index.test.ts": ["mkdtemp", "rm"],
-              "server/agent/providers/pi/host-tools.test.ts": ["mkdtempSync", "rmSync"],
               "server/agent/providers/pi/session-descriptor.test.ts": ["mkdtemp", "rm"],
               "server/agent/providers/provider-availability.posix.test.ts": [
                 "mkdtempSync",
@@ -810,7 +809,6 @@
               "server/push/index.test.ts": ["mkdtempSync", "rmSync"],
               "server/push/token-store.test.ts": ["mkdtempSync", "rmSync"],
               "server/relay-transport.latency.e2e.test.ts": ["mkdtemp", "rm"],
-              "server/schedule-run-lifecycle.e2e.test.ts": ["mkdtempSync", "rmSync"],
               "server/schedule/service.test.ts": ["mkdtemp", "rm"],
               "server/schedule/store.test.ts": ["mkdtemp", "rm"],
               "server/script-health-monitor.test.ts": ["mkdtempSync", "rmSync"],
