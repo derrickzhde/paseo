@@ -1,13 +1,28 @@
 # Changelog
 
-## 0.22.3 - 2026-12-21
+## 0.22.4 - 2026-12-22
 
-- **集成上游 v0.22.2 的 Fork 版本：** 包含 [上游 v0.22.2](https://github.com/getpaseo/paseo/releases/tag/v0.22.2)。由于上游现在使用该版本号，fork 0.22.2 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.22.3 的 Fork 版本：** 包含 [上游 v0.22.3](https://github.com/getpaseo/paseo/releases/tag/v0.22.3)，新增 Claude Opus 5.6 与 Claude Sonnet 5.6。由于上游现在使用该版本号，fork 0.22.3 的说明并入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 变更
 
 - **保留的 fork 行为：** 数学公式渲染和复制、按模型的思考控制、手机 12/24 小时制、会话内切换 API 连接、托管 API 用量来源、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新远程主机、Vitest 浏览器 CI，以及 Enriched Markdown 补丁。
-- **本 fork 不发布 Nightly 版本：** 上游新增的 Nightly 通道只从上游发布。本 fork 只发布 Stable 版本，请将 **设置 → 关于 → 发布通道** 保持为 **Stable**。
+- **本 fork 不发布 Nightly 版本：** 上游的 Nightly 通道只从上游发布。本 fork 只发布 Stable 版本，请将 **设置 → 关于 → 发布通道** 保持为 **Stable**。
+
+## 0.22.3 - 2026-12-22
+
+### 新增
+
+- 在 Claude Code 2.1.354 及以上版本的内置 Claude 目录中新增 Claude Opus 5.6（默认，支持快速模式）与 Claude Sonnet 5.6，并将 Opus 5.5 与 Sonnet 5.5 标记为上一代发布 ([#14389](https://github.com/getpaseo/paseo/pull/14389))
+
+### 变更
+
+- 将 `@anthropic-ai/claude-agent-sdk` 从 `0.3.326` 更新至 `0.3.354`
+
+### 修复
+
+- 修复自定义 Claude 模型使用未识别的小版本号（例如 `claude-opus-5-6`）时，在完成一轮对话后 Composer 选择器退回显示对应主版本标签的问题 ([#14380](https://github.com/getpaseo/paseo/pull/14380))
+- 修复使用 OIDC 登录的 Mistral Vibe 3.2.7 账号在 macOS、Linux 及启用 `VIBE_TOKEN_STORE=file` 的 Windows 上未出现在用量中的问题 ([#14349](https://github.com/getpaseo/paseo/pull/14349))
 
 ## 0.22.2 - 2026-12-21
 
