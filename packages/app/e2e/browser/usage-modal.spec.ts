@@ -990,6 +990,9 @@ test("open usage clocks advance without refreshing or reopening", async ({ page 
     const forecast = card.getByText(exhaustionClock);
     await expect(forecast).toBeVisible();
     const forecastTime = (await forecast.innerText()).replace(/^[^0-9]+/, "");
+    // A card streams in before its list request finishes. Moving the clock then times the request
+    // out, and a failed list hides the forecast.
+    await expect(page.getByRole("button", { name: "Refresh all", exact: true })).toBeEnabled();
     // The shared minute clock is wall-aligned, and the daemon timestamps use real time.
     // After two browser minutes the latest displayed tick is one or two minutes old.
     await advanceUsageClock(page, 120_000);
