@@ -30,7 +30,9 @@ import { listPrunedNightlyReleases } from "../../../../scripts/nightly-release.m
 import { configureAppUpdateFeed } from "./app-update-feed";
 import type { AppReleaseChannel } from "./app-update-types";
 
-const RELEASES_PATH = "/getpaseo/paseo/releases";
+const RELEASES_PATH = "/derrickzhde/paseo/releases";
+/** What electron-builder packages for the fork; the readers take their repository from it. */
+const APP_UPDATE_YML = "provider: github\nowner: derrickzhde\nrepo: paseo\n";
 // GitHub's releases.atom lists this many of the newest releases and tags.
 const ATOM_FEED_SIZE = 10;
 
@@ -219,7 +221,6 @@ type Reader = (updater: HarnessUpdater) => void;
 /** The configuration Paseo shipped before Nightly, reading app-update.yml's GitHub feed. */
 function shippedReader(channel: "stable" | "beta"): Reader {
   return (updater) => {
-    updater.setFeedURL({ provider: "github", owner: "getpaseo", repo: "paseo" });
     updater.allowPrerelease = channel === "beta";
     updater.channel = channel === "beta" ? "beta" : "latest";
     updater.allowDowngrade = false;
@@ -237,6 +238,7 @@ let userDataPath = "";
 
 beforeAll(async () => {
   userDataPath = await mkdtemp(path.join(os.tmpdir(), "paseo-update-feed-"));
+  await writeFile(path.join(userDataPath, "app-update.yml"), APP_UPDATE_YML);
 });
 
 afterAll(async () => {
@@ -356,15 +358,12 @@ describe("updates across 30 pruned per-Nightly releases followed by a Stable", (
     const expectedByPlatform: [NodeJS.Platform, string][] = [
       [
         "darwin",
-        `https://github.com/getpaseo/paseo/releases/download/v${version}/Paseo-${version}-arm64.zip`,
+        `https://github.com${RELEASES_PATH}/download/v${version}/Paseo-${version}-arm64.zip`,
       ],
-      [
-        "linux",
-        `https://github.com/getpaseo/paseo/releases/download/v${version}/Paseo-x86_64.AppImage`,
-      ],
+      ["linux", `https://github.com${RELEASES_PATH}/download/v${version}/Paseo-x86_64.AppImage`],
       [
         "win32",
-        `https://github.com/getpaseo/paseo/releases/download/v${version}/Paseo-Setup-${version}.exe`,
+        `https://github.com${RELEASES_PATH}/download/v${version}/Paseo-Setup-${version}.exe`,
       ],
     ];
 
@@ -385,8 +384,7 @@ describe("updates across 30 pruned per-Nightly releases followed by a Stable", (
     const fixture = await startLoopbackNightlyFixture({ version, payload });
 
     try {
-      const { updater, configuredOptions } = await fixture.createUpdater();
-      expect(configuredOptions).toEqual([{ provider: "github", owner: "getpaseo", repo: "paseo" }]);
+      const updater = await fixture.createUpdater();
       const checkResult = await updater.checkForUpdates();
       expect(checkResult?.isUpdateAvailable).toBe(true);
       expect(checkResult?.updateInfo.version).toBe(version);
@@ -401,9 +399,7 @@ describe("updates across 30 pruned per-Nightly releases followed by a Stable", (
       ]);
 
       fixture.setServedPayload(Buffer.from("tampered-nightly-appimage-binary-payload!"));
-      const { updater: tamperUpdater, configuredOptions: tamperOptions } =
-        await fixture.createUpdater();
-      expect(tamperOptions).toEqual([{ provider: "github", owner: "getpaseo", repo: "paseo" }]);
+      const tamperUpdater = await fixture.createUpdater();
       const tamperCheck = await tamperUpdater.checkForUpdates();
       await expect(tamperUpdater.downloadUpdate(tamperCheck?.cancellationToken)).rejects.toThrow(
         /sha512 checksum mismatch/i,
@@ -484,7 +480,7 @@ async function startLoopbackNightlyFixture({
     const configPath = path.join(cacheDir, "app-update.yml");
     await writeFile(
       configPath,
-      "provider: github\nowner: getpaseo\nrepo: paseo\nupdaterCacheDirName: paseo-updater\n",
+      `${APP_UPDATE_YML}protocol: http\nhost: 127.0.0.1:${port}\nupdaterCacheDirName: paseo-updater\n`,
     );
     const updater = new AppImageUpdater(null, {
       version: "0.21.3",
@@ -504,40 +500,8 @@ async function startLoopbackNightlyFixture({
     Reflect.set(updater, "_testOnlyOptions", { platform: "linux" });
     Reflect.set(updater, "httpExecutor", new LoopbackHttpExecutor());
 
-    const configuredOptions: unknown[] = [];
-    const realSetFeedUrl = updater.setFeedURL.bind(updater);
-    configureAppUpdateFeed(
-      {
-        setFeedURL(options) {
-          configuredOptions.push(options);
-          realSetFeedUrl({
-            ...options,
-            protocol: "http",
-            host: `127.0.0.1:${port}`,
-          });
-        },
-        set allowPrerelease(value: boolean) {
-          updater.allowPrerelease = value;
-        },
-        get allowPrerelease() {
-          return updater.allowPrerelease;
-        },
-        set channel(value: string | null) {
-          updater.channel = value;
-        },
-        get channel() {
-          return updater.channel;
-        },
-        set allowDowngrade(value: boolean) {
-          updater.allowDowngrade = value;
-        },
-        get allowDowngrade() {
-          return updater.allowDowngrade;
-        },
-      },
-      "nightly",
-    );
-    return { updater, configuredOptions };
+    configureAppUpdateFeed(updater, "nightly");
+    return updater;
   };
 
   return {

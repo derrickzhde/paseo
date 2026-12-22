@@ -29,7 +29,6 @@ const { autoUpdaterMock, getAllWindowsMock, desktopSettingsMock } = vi.hoisted((
       },
       checkForUpdates: vi.fn(),
       downloadUpdate: vi.fn(),
-      setFeedURL: vi.fn(),
       on: vi.fn((event: string, handler: (value: unknown) => void) => {
         let set = handlers.get(event);
         if (!set) {

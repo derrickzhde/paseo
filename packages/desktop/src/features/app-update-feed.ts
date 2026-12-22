@@ -1,9 +1,11 @@
 import type { AppReleaseChannel } from "./app-update-types.js";
 
-const REPOSITORY = { owner: "getpaseo", repo: "paseo" } as const;
-
 /**
  * Configures an electron-updater instance for `releaseChannel`.
+ *
+ * Fork: never call `setFeedURL` here. Without it electron-updater reads the
+ * packaged `app-update.yml`, which electron-builder writes from `publish` in
+ * `electron-builder.yml`, so that block alone decides the repository.
  *
  * Stable reads the latest GitHub release (`allowPrerelease = false`), which
  * never includes prereleases. Nightly reads per-Nightly `v*-nightly.*` GitHub
@@ -16,7 +18,6 @@ const REPOSITORY = { owner: "getpaseo", repo: "paseo" } as const;
  */
 export function configureAppUpdateFeed(
   updater: {
-    setFeedURL(options: { provider: "github"; owner: string; repo: string }): void;
     allowPrerelease: boolean;
     channel: string | null;
     allowDowngrade: boolean;
@@ -24,7 +25,6 @@ export function configureAppUpdateFeed(
   releaseChannel: AppReleaseChannel,
 ): void {
   const isNightly = releaseChannel === "nightly";
-  updater.setFeedURL({ provider: "github", ...REPOSITORY });
   updater.allowPrerelease = isNightly;
   // Setting the channel allows downgrades, so turn them off afterwards.
   updater.channel = isNightly ? "nightly" : "latest";
