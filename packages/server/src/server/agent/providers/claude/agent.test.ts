@@ -546,6 +546,46 @@ describe("ClaudeAgentClient.fetchCatalog API model discovery", () => {
     },
   );
 
+  test("lists Opus 5.6 and Sonnet 5.6 from the API and falls back to Opus 5.6", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected API call"))
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: "claude-opus-5-6-20261221" }, { id: "gateway/claude-sonnet-5-6" }],
+        }),
+      )
+      .mockResolvedValueOnce(new Response("", { status: 404 }));
+    const client = new ClaudeAgentClient({
+      logger,
+      discoverModels,
+      resolveVersion: async () => "2.1.354",
+      runtimeSettings: {
+        env: {
+          CLAUDE_CONFIG_DIR: configDir,
+          ANTHROPIC_API_KEY: "fixture-key",
+          ANTHROPIC_BASE_URL: "https://gateway.example.test",
+        },
+      },
+    });
+
+    const listed = await client.fetchCatalog(catalogOptions);
+    const fallback = await client.fetchCatalog({ ...catalogOptions, force: true });
+
+    expect(listed.models[0]).toMatchObject({
+      id: "claude-opus-5-6-20261221",
+      isDefault: true,
+      defaultThinkingOptionId: "medium",
+    });
+    for (const model of listed.models) {
+      expect(model.thinkingOptions?.map((option) => option.id)).toEqual(
+        expect.arrayContaining(["low", "medium", "high", "max"]),
+      );
+    }
+    expect(fallback.incomplete).toBe(true);
+    expect(fallback.models.find((model) => model.isDefault)?.id).toBe("claude-opus-5-6");
+    expect(fallback.models.map((model) => model.id)).toContain("claude-sonnet-5-6");
+  });
+
   test("gives a gateway model the same thinking levels as a manually configured model", async () => {
     const id = "glm-5.4";
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id }] }));
