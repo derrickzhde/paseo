@@ -5081,6 +5081,7 @@ describe("Codex app-server provider", () => {
     await timeline.create(scope);
     await timeline.append(scope, [
       prompt("zero"),
+      { ...prompt("queued"), providerMessageId: "codex-zero" },
       { item: { type: "assistant_message", text: "reply zero" } },
       prompt("first"),
       prompt("second"),
@@ -5091,6 +5092,7 @@ describe("Codex app-server provider", () => {
     await timeline.completeRewind(scope, intent.id);
     expect((await timeline.readRows(scope)).map((row) => row.item)).toEqual([
       { type: "user_message", text: "zero", messageId: "zero" },
+      { type: "user_message", text: "queued", messageId: "queued" },
       { type: "assistant_message", text: "reply zero" },
     ]);
     appServer.assertNoErrors();

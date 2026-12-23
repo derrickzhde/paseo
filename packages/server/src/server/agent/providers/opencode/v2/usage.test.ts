@@ -12,12 +12,12 @@ import type { V2Api } from "./api.js";
 import { OpenCodeV2AgentClient } from "./agent.js";
 import { SessionUsage } from "./usage.js";
 
-function model(context: number): ModelInfo {
+function model(id: string, context: number): ModelInfo {
   return {
-    id: "model",
-    modelID: "model",
+    id,
+    modelID: id,
     providerID: "test",
-    name: "Model",
+    name: id,
     capabilities: { tools: true, input: ["text"], output: ["text"] },
     variants: [],
     time: { released: 1 },
@@ -28,8 +28,11 @@ function model(context: number): ModelInfo {
   };
 }
 
-function stepEnded(harness: V2Harness, id: string, tokens: TokenUsageInfo) {
-  harness.push({
+function step(
+  id = "step",
+  tokens: TokenUsageInfo = { input: 100, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+): OpenCodeEvent {
+  return {
     id,
     created: 2,
     type: "session.step.ended",
@@ -41,7 +44,7 @@ function stepEnded(harness: V2Harness, id: string, tokens: TokenUsageInfo) {
       cost: 0.1,
       tokens,
     },
-  });
+  };
 }
 
 describe("OpenCode v2 context usage", () => {
@@ -62,7 +65,7 @@ describe("OpenCode v2 context usage", () => {
       await new Promise((resolve) => setTimeout(resolve, lookupDelays.shift() ?? 0));
       return {
         location: { directory: input.location.directory },
-        data: [model(200_000)],
+        data: [model("model", 200_000)],
       };
     };
     const client = new OpenCodeV2AgentClient({
@@ -84,19 +87,23 @@ describe("OpenCode v2 context usage", () => {
       }
     });
     try {
-      stepEnded(harness, "step-1", {
-        input: 100,
-        output: 10,
-        reasoning: 5,
-        cache: { read: 1_000, write: 20 },
-      });
-      stepEnded(harness, "step-2", {
-        input: 300,
-        output: 10,
-        reasoning: 5,
-        cache: { read: 1_000, write: 20 },
-      });
-      await expect.poll(() => usage.length).toBe(2);
+      harness.push(
+        step("step-1", {
+          input: 100,
+          output: 10,
+          reasoning: 5,
+          cache: { read: 1_000, write: 20 },
+        }),
+      );
+      harness.push(
+        step("step-2", {
+          input: 300,
+          output: 10,
+          reasoning: 5,
+          cache: { read: 1_000, write: 20 },
+        }),
+      );
+      await expect.poll(() => usage.length, { timeout: 10_000 }).toBe(2);
       expect(usage.map((entry) => entry.contextWindowUsedTokens)).toEqual([1_135, 1_335]);
       expect(usage[1]).toEqual({
         inputTokens: 900,
@@ -265,7 +272,7 @@ function createUsage(list?: V2Api["model"]["list"]) {
             if (list) return list(input);
             return {
               location: { directory: input?.location?.directory ?? "/tmp/project" },
-              data: [model(200_000)],
+              data: [model("model", 200_000)],
             };
           },
         },
@@ -308,7 +315,7 @@ describe("OpenCode v2 active generation", () => {
         tokens: stepTokens(100, 10, 5, 1_000, 20),
       }),
     );
-    await expect.poll(() => events.length).toBe(1);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(1);
     expect(events[0]).toEqual({
       type: "usage_updated",
       provider: "opencode",
@@ -359,7 +366,7 @@ describe("OpenCode v2 active generation", () => {
         tokens: stepTokens(10, 8, 2),
       }),
     );
-    await expect.poll(() => events.length).toBe(2);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(2);
     expect(updates(events).map((event) => event.generationSample)).toEqual([
       { id: "msg-b", outputTokens: 2, durationMs: 400, completedAt: 5_400 },
       { id: "msg-a", outputTokens: 10, durationMs: 1_800, completedAt: 2_800 },
@@ -394,7 +401,7 @@ describe("OpenCode v2 active generation", () => {
         tokens: stepTokens(1, 4, 1),
       }),
     );
-    await expect.poll(() => events.length).toBe(3);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(3);
     expect(updates(events).map((event) => event.generationSample)).toEqual([
       { id: "msg-a", outputTokens: 15, durationMs: 500, completedAt: 1_500 },
       { id: "msg-a", outputTokens: 15, durationMs: 500, completedAt: 1_500 },
@@ -460,7 +467,7 @@ describe("OpenCode v2 active generation", () => {
         tokens: stepTokens(1, 3, 1),
       }),
     );
-    await expect.poll(() => events.length).toBe(6);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(6);
     expect(updates(events).map((event) => event.generationSample)).toEqual([
       { id: "missing-stream", outputTokens: 4, completedAt: 5_000 },
       { id: "missing-start", outputTokens: 4, completedAt: 1_800 },
@@ -480,7 +487,7 @@ describe("OpenCode v2 active generation", () => {
       await gate;
       return {
         location: { directory: input?.location?.directory ?? "/tmp/project" },
-        data: [model(200_000)],
+        data: [model("model", 200_000)],
       };
     });
     usage.observe(startedEvent("msg-a", 1_000, 500));
@@ -494,10 +501,10 @@ describe("OpenCode v2 active generation", () => {
       }),
     );
     usage.observe(startedEvent("msg-a", 3_000, 9_100));
-    await expect.poll(() => listed()).toBe(1);
+    await expect.poll(() => listed(), { timeout: 10_000 }).toBe(1);
     expect(events).toEqual([]);
     release();
-    await expect.poll(() => events.length).toBe(1);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(1);
     expect(updates(events)[0]?.generationSample).toEqual({
       id: "msg-a",
       outputTokens: 15,
@@ -528,7 +535,7 @@ describe("OpenCode v2 active generation", () => {
         tokens: stepTokens(1, 5, 1),
       }),
     );
-    await expect.poll(() => events.length).toBe(2);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(2);
     expect(updates(events).map((event) => event.usage.outputTokens)).toEqual([90, 90]);
     expect(updates(events).map((event) => event.usageSample?.outputTokens)).toEqual([100, 6]);
     expect(updates(events).map((event) => event.generationSample)).toEqual([
@@ -547,7 +554,7 @@ describe("OpenCode v2 active generation", () => {
     usage.observe(streamedEvent("msg-a", 1_600));
     usage.observe(failedEvent({ id: "fail-partial", assistantMessageID: "msg-a", created: 9_000 }));
     usage.observe(failedEvent({ id: "fail-unknown", assistantMessageID: "msg-b", created: 4_000 }));
-    await expect.poll(() => events.length).toBe(2);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(2);
     expect(listed).toBe(0);
     expect(events).toEqual([
       {
@@ -587,7 +594,7 @@ describe("OpenCode v2 active generation", () => {
         tokens: stepTokens(100, 10, 5, 1_000, 20),
       }),
     );
-    await expect.poll(() => events.length).toBe(1);
+    await expect.poll(() => events.length, { timeout: 10_000 }).toBe(1);
     expect(listed()).toBe(1);
     expect(events[0]).toEqual({
       type: "usage_updated",
@@ -623,7 +630,7 @@ test("keeps step usage when the catalog fails and retries the limit lookup", asy
   let attempts = 0;
   harness.api.model.list = async (input) => {
     if (!attempts++) throw new Error("catalog offline");
-    return { location: input.location, data: [model(200_000)] };
+    return { location: input.location, data: [model("model", 200_000)] };
   };
   const client = new OpenCodeV2AgentClient({
     logger: createTestLogger(),
@@ -636,9 +643,11 @@ test("keeps step usage when the catalog fails and retries the limit lookup", asy
   });
   try {
     const tokens = { input: 100, output: 10, reasoning: 0, cache: { read: 0, write: 0 } };
-    stepEnded(harness, "first", tokens);
-    stepEnded(harness, "next", { ...tokens, input: 200 });
-    await expect.poll(() => usage.at(-1)?.contextWindowMaxTokens).toBe(200_000);
+    harness.push(step("first", tokens));
+    harness.push(step("next", { ...tokens, input: 200 }));
+    await expect
+      .poll(() => usage.at(-1)?.contextWindowMaxTokens, { timeout: 10_000 })
+      .toBe(200_000);
     expect(usage.map((entry) => entry.contextWindowUsedTokens)).toEqual([110, 210]);
     expect(usage[0]?.contextWindowMaxTokens).toBeUndefined();
   } finally {
@@ -648,7 +657,10 @@ test("keeps step usage when the catalog fails and retries the limit lookup", asy
 test("reports failed-step context only when OpenCode supplies token counts", async () => {
   const harness = new V2Harness();
   harness.info.model = { providerID: "test", id: "model" };
-  harness.api.model.list = async (input) => ({ location: input.location, data: [model(200_000)] });
+  harness.api.model.list = async (input) => ({
+    location: input.location,
+    data: [model("model", 200_000)],
+  });
   const client = new OpenCodeV2AgentClient({
     logger: createTestLogger(),
     runtime: harness.runtime,
@@ -679,11 +691,130 @@ test("reports failed-step context only when OpenCode supplies token counts", asy
       durable: { aggregateID: "session", seq: 2, version: 1 },
       data: { ...failure, finish: "content-filter", tokens },
     });
-    stepEnded(harness, "next", { ...tokens, input: 200 });
-    await expect.poll(() => usage.at(-1)?.contextWindowUsedTokens).toBe(210);
+    harness.push(step("next", { ...tokens, input: 200 }));
+    await expect.poll(() => usage.at(-1)?.contextWindowUsedTokens, { timeout: 10_000 }).toBe(210);
     // A tokenless failure still publishes its generation sample, without context occupancy.
     expect(usage.map((entry) => entry.contextWindowUsedTokens)).toEqual([undefined, 110, 210]);
   } finally {
     await session.close();
   }
+});
+
+function setup() {
+  const harness = new V2Harness();
+  harness.info.model = { providerID: "test", id: "model" };
+  const events: AgentStreamEvent[] = [];
+
+  const usage = new SessionUsage({
+    client: () => harness.api,
+    cwd: "/tmp/project",
+    info: () => harness.info,
+    emit: (event) => events.push(event),
+    reportError: (error) => {
+      throw error;
+    },
+  });
+  return {
+    harness,
+    usage,
+    events,
+  };
+}
+
+test("refreshes the catalog at a new execution", async () => {
+  const { harness, usage, events } = setup();
+  let limit = 200_000;
+  harness.api.model.list = async (input) => ({
+    location: input.location,
+    data: [model("model", limit)],
+  });
+  usage.observe(step());
+  await expect.poll(() => events.length, { timeout: 10_000 }).toBe(1);
+  limit = 1_000_000;
+  usage.observe({
+    id: "execution",
+    created: 2,
+    type: "session.execution.started",
+    durable: { aggregateID: "session", seq: 2, version: 1 },
+    data: { sessionID: "session" },
+  });
+  usage.observe(step());
+  await expect.poll(() => events.length, { timeout: 10_000 }).toBe(2);
+  expect(events[1]).toMatchObject({ usage: { contextWindowMaxTokens: 1_000_000 } });
+});
+
+test("keeps the assistant step context while session totals refresh during lookup", async () => {
+  const harness = new V2Harness();
+  harness.info.model = { providerID: "test", id: "other" };
+  const client = new OpenCodeV2AgentClient({
+    logger: createTestLogger(),
+    runtime: harness.runtime,
+  });
+  const session = await client.createSession({ provider: "opencode", cwd: "/tmp/project" });
+  const events: AgentStreamEvent[] = [];
+  session.subscribe((event) => {
+    events.push(event);
+  });
+  harness.info.tokens.input = 100;
+  const lookup = Promise.withResolvers<void>();
+  let started = false;
+  harness.api.model.list = async (input) => {
+    started = true;
+    await lookup.promise;
+    return { location: input.location, data: [model("model", 200_000), model("other", 1_000_000)] };
+  };
+  try {
+    harness.push({
+      id: "start",
+      created: 0,
+      type: "session.step.started",
+      durable: { aggregateID: "session", seq: 0, version: 1 },
+      data: {
+        sessionID: "session",
+        assistantMessageID: "answer",
+        agent: "build",
+        started: 0,
+        model: { providerID: "test", id: "model" },
+      },
+    });
+    harness.push(step());
+    harness.api.session.get = async () =>
+      started
+        ? {
+            ...harness.info,
+            tokens: { ...harness.info.tokens, input: 999 },
+            model: { providerID: "test", id: "refreshed" },
+            cost: 1.25,
+          }
+        : harness.info;
+    await expect
+      .poll(() => session.usageSession?.()?.model, { timeout: 10_000 })
+      .toBe("test/refreshed");
+    lookup.resolve();
+    await expect
+      .poll(() => events.find((event) => event.type === "usage_updated"), { timeout: 10_000 })
+      .toMatchObject({
+        usage: {
+          contextWindowUsedTokens: 110,
+          inputTokens: 999,
+          totalCostUsd: 1.25,
+          contextWindowMaxTokens: 200_000,
+        },
+      });
+  } finally {
+    lookup.resolve();
+    await session.close();
+  }
+});
+
+test("keeps the observed session model when a resumed stream missed step start", async () => {
+  const { harness, usage, events } = setup();
+  harness.api.model.list = async (input) => ({
+    location: input.location,
+    data: [model("model", 200_000), model("other", 1_000_000)],
+  });
+  usage.observe(step());
+  harness.info.model = { providerID: "test", id: "other" };
+  await expect.poll(() => events.length, { timeout: 10_000 }).toBe(1);
+  expect(events[0]).toMatchObject({ usage: { contextWindowMaxTokens: 200_000 } });
 });

@@ -16,22 +16,24 @@ interface UsageOptions {
 }
 
 // A step is one model call, so its tokens are the context that call used.
-function contextWindowUsedTokens(tokens: TokenUsageInfo) {
+function countContextTokens(tokens: TokenUsageInfo) {
   return tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write;
 }
 
-interface StepTiming {
+interface StepRecord {
+  model?: ModelRef;
   started?: number;
   streamed?: number;
 }
 
 export class SessionUsage {
   private readonly limits = new Map<string, Promise<number | undefined>>();
-  private readonly stepTiming = new Map<string, StepTiming>();
+  private readonly steps = new Map<string, StepRecord>();
   private reports: Promise<void> = Promise.resolve();
   constructor(private readonly options: UsageOptions) {}
   observe(event: OpenCodeEvent) {
     if (
+      event.type !== "session.execution.started" &&
       event.type !== "session.step.started" &&
       event.type !== "session.step.streamed" &&
       event.type !== "session.step.ended" &&
@@ -40,34 +42,38 @@ export class SessionUsage {
       return;
     }
     if (event.data.sessionID !== this.options.info().id) return;
+    if (event.type === "session.execution.started") {
+      this.limits.clear();
+      return;
+    }
+    const { assistantMessageID } = event.data;
+    const step = this.steps.get(assistantMessageID);
     if (event.type === "session.step.started") {
-      this.stepTiming.set(event.data.assistantMessageID, { started: event.data.started });
+      const { model, started } = event.data;
+      this.steps.set(assistantMessageID, { model, started });
       return;
     }
     if (event.type === "session.step.streamed") {
-      const timing = this.stepTiming.get(event.data.assistantMessageID) ?? {};
-      this.stepTiming.set(event.data.assistantMessageID, { ...timing, streamed: event.created });
+      this.steps.set(assistantMessageID, { ...step, streamed: event.created });
       return;
     }
     // Snapshot before the catalog lookup. A later step.started for this response resets timing.
-    const generationSample = generationSampleFromV2(
-      event,
-      this.stepTiming.get(event.data.assistantMessageID),
-    );
+    const generationSample = generationSampleFromV2(event, step);
     const usageSample = usageSampleFromV2(event);
     const tokens = event.data.tokens;
+    // A resumed stream may have missed the step start.
+    const model = step?.model ?? this.options.info().model;
     // Reports stay in step order while a model's context limit is still being looked up.
     this.reports = this.reports
-      .then(() => this.report(tokens, usageSample, generationSample))
+      .then(() => this.report(tokens, model, usageSample, generationSample))
       .catch((error: unknown) => this.options.reportError(error));
   }
   private async report(
     tokens: TokenUsageInfo | undefined,
+    model: ModelRef | undefined,
     usageSample: AgentUsageSample | undefined,
     generationSample: AgentGenerationSample,
   ) {
-    const info = this.options.info();
-    const model = info.model;
     // A missing limit must not discard the step's observed token counts.
     const contextWindowMaxTokens =
       tokens && model
@@ -80,8 +86,8 @@ export class SessionUsage {
       type: "usage_updated",
       provider: "opencode",
       usage: {
-        ...usageFromV2(info),
-        ...(tokens ? { contextWindowUsedTokens: contextWindowUsedTokens(tokens) } : {}),
+        ...usageFromV2(this.options.info()),
+        ...(tokens ? { contextWindowUsedTokens: countContextTokens(tokens) } : {}),
         ...(contextWindowMaxTokens === undefined ? {} : { contextWindowMaxTokens }),
       },
       ...(usageSample ? { usageSample } : {}),
@@ -102,7 +108,9 @@ export class SessionUsage {
           )?.limit.context,
       );
     this.limits.set(key, limit);
-    limit.catch(() => this.limits.delete(key));
+    limit.catch(() => {
+      if (this.limits.get(key) === limit) this.limits.delete(key);
+    });
     return limit;
   }
 }
