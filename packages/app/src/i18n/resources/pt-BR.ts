@@ -2758,6 +2758,9 @@ export const ptBR: TranslationResources = {
   },
   providerUsage: {
     apiSources: "Fontes de API",
+    addApiSource: "Adicionar fonte de API",
+    apiSourceAdded:
+      "Fonte de API adicionada. O relatório aparece em Uso quando nenhuma conversa está selecionada.",
     apiSourcesEmpty: "Nenhuma fonte de API ainda.",
     apiSourcesLoading: "Carregando fontes de API…",
     apiSourcesSub2apiHint:

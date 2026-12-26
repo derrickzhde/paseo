@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import Plus from "lucide-react-native/icons/plus";
 import Settings from "lucide-react-native/icons/settings";
 import { withUnistyles } from "react-native-unistyles";
 import { useCallback, useMemo } from "react";
@@ -7,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuSeparator,
   DropdownMenuSubTrigger,
   type MenuPageDefinition,
 } from "@/components/ui/dropdown-menu";
@@ -36,9 +38,12 @@ import { ApiSourcesPage } from "./api-sources";
 import { ConnectionLinksPage } from "./connection-links";
 
 const ThemedSettings = withUnistyles(Settings);
+const ThemedPlus = withUnistyles(Plus);
+const addSourceIcon = <ThemedPlus size={14} uniProps={mutedIconColorMapping} />;
 
 const HOST_PAGE = "host";
 const SOURCES_PAGE = "sources";
+const ADD_API_SOURCE_PAGE = "add-api-source";
 const API_SOURCES_PAGE = "api-sources";
 const CONNECTION_LINKS_PAGE = "connection-links";
 
@@ -78,16 +83,18 @@ export function UsageOptions({
   const display = providedDisplay ?? fallbackDisplay;
   const { inSidebar, setInSidebar } = useUsageInSidebar();
   const hostChoice = hasHostChoice(hostSelection) ? hostSelection : null;
-  const supportsManagedSources = useUsageSurface(serverId) !== "direct";
-  const supportsLinks = useHostFeature(serverId, "usageConnectionLinks");
-  const supportsUsageConnectionLinks = supportsLinks && supportsManagedSources;
+  // Adding a source belongs to the host, even when a direct chat keeps its reports separate.
+  const canAddApiSource = useHostFeature(serverId, "managedUsageSources") && setting.enabled;
+  const managementHost = useUsageSurface(serverId) === "direct" ? null : serverId;
+  const linksHost = useHostFeature(managementHost, "usageConnectionLinks") ? managementHost : null;
 
   const arrangedReports = useMemo(() => display.arrange(reports), [display, reports]);
-  const hasSources = arrangedReports.length > 0;
-  const shownCount = useMemo(
-    () => arrangedReports.filter((entry) => display.isCardOn(entry)).length,
-    [arrangedReports, display],
-  );
+  const showSources = arrangedReports.length > 0 || canAddApiSource;
+  const sourceCount = useMemo(() => {
+    if (arrangedReports.length === 0) return undefined;
+    const shown = arrangedReports.filter((entry) => display.isCardOn(entry)).length;
+    return t("providerUsage.sourcesCount", { shown, total: arrangedReports.length });
+  }, [arrangedReports, display, t]);
   const pages = useMemo<MenuPageDefinition[] | undefined>(() => {
     const definitions: MenuPageDefinition[] = [];
     if (hostChoice) {
@@ -97,38 +104,55 @@ export function UsageOptions({
         content: <UsageHostPage hostSelection={hostChoice} />,
       });
     }
-    if (hasSources) {
+    if (showSources) {
       definitions.push({
         id: SOURCES_PAGE,
+        // With only the add action, hovering here must not replace an open API source draft.
+        hoverIntent: arrangedReports.length > 0,
         title: t("providerUsage.sources"),
-        content: <UsageSourcesPage reports={arrangedReports} display={display} />,
+        content: (
+          <UsageSourcesPage
+            reports={arrangedReports}
+            display={display}
+            canAddApiSource={canAddApiSource}
+          />
+        ),
       });
     }
-    if (serverId && supportsManagedSources)
+    if (serverId && canAddApiSource)
+      definitions.push({
+        id: ADD_API_SOURCE_PAGE,
+        hoverIntent: false,
+        scrollable: true,
+        title: t("providerUsage.addApiSource"),
+        content: <ApiSourcesPage key={serverId} serverId={serverId} addOnly />,
+      });
+    if (managementHost)
       definitions.push({
         id: API_SOURCES_PAGE,
         hoverIntent: false,
         scrollable: true,
         title: t("providerUsage.apiSources"),
-        content: <ApiSourcesPage key={serverId} serverId={serverId} />,
+        content: <ApiSourcesPage key={managementHost} serverId={managementHost} />,
       });
-    if (serverId && supportsUsageConnectionLinks)
+    if (linksHost)
       definitions.push({
         id: CONNECTION_LINKS_PAGE,
         hoverIntent: false,
         scrollable: true,
         title: t("providerUsage.connectionLinks"),
-        content: <ConnectionLinksPage key={serverId} serverId={serverId} />,
+        content: <ConnectionLinksPage key={linksHost} serverId={linksHost} />,
       });
     return definitions.length > 0 ? definitions : undefined;
   }, [
     arrangedReports,
+    canAddApiSource,
     display,
-    hasSources,
     hostChoice,
+    linksHost,
+    managementHost,
     serverId,
-    supportsManagedSources,
-    supportsUsageConnectionLinks,
+    showSources,
     t,
   ]);
   const hasSubTriggers = Boolean(pages?.length);
@@ -158,24 +182,21 @@ export function UsageOptions({
             {t("providerUsage.host")}
           </DropdownMenuSubTrigger>
         ) : null}
-        {hasSources ? (
+        {showSources ? (
           <DropdownMenuSubTrigger
             id={SOURCES_PAGE}
-            value={t("providerUsage.sourcesCount", {
-              shown: shownCount,
-              total: arrangedReports.length,
-            })}
+            value={sourceCount}
             testID="usage-options-sources"
           >
             {t("providerUsage.sources")}
           </DropdownMenuSubTrigger>
         ) : null}
-        {serverId && supportsManagedSources ? (
+        {managementHost ? (
           <DropdownMenuSubTrigger id={API_SOURCES_PAGE} testID="usage-options-api-sources">
             {t("providerUsage.apiSources")}
           </DropdownMenuSubTrigger>
         ) : null}
-        {serverId && supportsUsageConnectionLinks ? (
+        {linksHost ? (
           <DropdownMenuSubTrigger
             id={CONNECTION_LINKS_PAGE}
             testID="usage-options-connection-links"
@@ -244,14 +265,26 @@ function UsageHostPage({ hostSelection }: { hostSelection: UsageHostSelection })
 function UsageSourcesPage({
   reports,
   display,
+  canAddApiSource,
 }: {
   reports: readonly UsageReportEntry[];
   display: UsageDisplay;
+  canAddApiSource: boolean;
 }) {
   const { t } = useTranslation();
   const inactiveLabel = t("providerUsage.providerInactive");
   return (
     <>
+      {canAddApiSource ? (
+        <DropdownMenuSubTrigger
+          id={ADD_API_SOURCE_PAGE}
+          leading={addSourceIcon}
+          testID="usage-add-api-source"
+        >
+          {t("providerUsage.addApiSource")}
+        </DropdownMenuSubTrigger>
+      ) : null}
+      {canAddApiSource && reports.length > 0 ? <DropdownMenuSeparator /> : null}
       {reports.map((entry) => (
         <UsageSourceMenuItem
           key={entry.id}

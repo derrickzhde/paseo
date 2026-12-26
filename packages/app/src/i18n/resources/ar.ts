@@ -2746,6 +2746,8 @@ export const ar: TranslationResources = {
   },
   providerUsage: {
     apiSources: "مصادر واجهة برمجة التطبيقات",
+    addApiSource: "إضافة مصدر API",
+    apiSourceAdded: "تمت إضافة مصدر API. يظهر التقرير ضمن «الاستخدام» عند عدم تحديد محادثة.",
     apiSourcesEmpty: "لا توجد مصادر واجهة برمجة تطبيقات بعد.",
     apiSourcesLoading: "جارٍ تحميل مصادر واجهة برمجة التطبيقات…",
     apiSourcesSub2apiHint:

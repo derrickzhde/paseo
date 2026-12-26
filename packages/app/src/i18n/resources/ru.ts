@@ -2772,6 +2772,9 @@ export const ru: TranslationResources = {
   },
   providerUsage: {
     apiSources: "Источники API",
+    addApiSource: "Добавить источник API",
+    apiSourceAdded:
+      "Источник API добавлен. Когда чат не выбран, отчёт виден в разделе «Использование».",
     apiSourcesEmpty: "Источников API пока нет.",
     apiSourcesLoading: "Загрузка источников API…",
     apiSourcesSub2apiHint: "Показывает доступные периоды, лимиты или баланс кошелька в долларах.",

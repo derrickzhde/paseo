@@ -182,11 +182,11 @@ paseo schedule create --every 30m --provider codex --cwd ~/dev/my-app "Check CI 
 
 ### Add a usage API account
 
-A host administrator can add a gateway account without a plugin under **Usage → Settings → API sources**. Turn on **Check usage**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see.
+As a host administrator, open **Usage → Settings** and turn on **Check usage**. Choose **Sources → Add API source**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see.
 
 Under **Usage → Settings → Connection links**, choose one saved usage source for each managed API connection. Several connections can share a source. Paseo keeps the usage key separate from the agent key. Linking makes no gateway request.
 
-For a managed agent, the context details, sidebar and Usage panel on the same host follow its active connection. A queued switch takes effect when the agent changes connections. An unlinked connection shows its ID and a message. With no chat selected, administrators see the host overview, including unlinked sources. Direct-login chats keep their own reports, menus and refreshes. Use `paseo usage ls` for the full list.
+For a managed agent, the context details, sidebar and Usage panel on the same host follow its active connection. A queued switch takes effect when the agent changes connections. An unlinked connection shows its ID and a message. With no chat selected, administrators see the host overview, including unlinked sources, and can manage them under **Usage → Settings → API sources**. Direct-login chats keep their own reports and refreshes. Use `paseo usage ls` for the full list.
 
 | Template                 | Example base URL                      | GET route                 | Reported values                                                                                                                                                                            |
 | ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

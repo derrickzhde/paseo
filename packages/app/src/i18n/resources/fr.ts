@@ -2793,6 +2793,9 @@ export const fr: TranslationResources = {
   },
   providerUsage: {
     apiSources: "Sources API",
+    addApiSource: "Ajouter une source API",
+    apiSourceAdded:
+      "Source API ajoutée. Le rapport apparaît dans Utilisation quand aucune discussion n’est sélectionnée.",
     apiSourcesEmpty: "Aucune source API pour l’instant.",
     apiSourcesLoading: "Chargement des sources API…",
     apiSourcesSub2apiHint:

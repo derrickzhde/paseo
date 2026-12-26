@@ -9,11 +9,15 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { expect, test as baseTest } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
+import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { seedSidebarFooterPreferences } from "../support/helpers/sidebar-nav-settings";
+import { installUsageReportsFixture } from "../support/helpers/usage-reports";
 import {
+  claudeAndCodexReports,
   openCompactSidebar,
   openUsageFromItem,
   openUsageOptions,
+  openUsageSources,
   closeUsageOptions,
   usageModal,
 } from "../support/helpers/usage-sidebar-item";
@@ -37,6 +41,48 @@ const test = baseTest.extend({
     },
     { scope: "worker" },
   ],
+});
+
+test("opens Add API source alongside the source toggles in a direct chat", async ({
+  page,
+}, testInfo) => {
+  const agent = await seedMockAgentWorkspace({ repoPrefix: "usage-direct-", title: "Direct chat" });
+  try {
+    await seedSidebarFooterPreferences(page, [{ key: "usage", visible: true }]);
+    await installUsageReportsFixture(page, { lists: [claudeAndCodexReports()] });
+    await openAgentRoute(page, agent);
+    await openUsageFromItem(page);
+    await openUsageOptions(page);
+    await expect(page.getByTestId("usage-options-api-sources")).toHaveCount(0);
+    await expect(page.getByTestId("usage-options-connection-links")).toHaveCount(0);
+    await expect(page.getByTestId("usage-options-sources")).toContainText("2 of 2");
+    await openUsageSources(page);
+    const add = page.getByTestId("usage-add-api-source");
+    await expect(add).toBeVisible();
+    await expect(add).toHaveAccessibleName("Add API source");
+    await page.screenshot({ path: testInfo.outputPath("sources.png"), animations: "disabled" });
+    await add.press("Enter");
+    await expect(page.getByTestId("usage-api-source-form")).toBeVisible();
+    await expect(page.getByText("No API sources yet.")).toHaveCount(0);
+  } finally {
+    await agent.cleanup();
+  }
+});
+
+test("hovering an empty Sources list keeps the API source draft", async ({ page }) => {
+  await seedSidebarFooterPreferences(page, [{ key: "usage", visible: true }]);
+  await gotoAppShell(page);
+  await openUsageFromItem(page);
+  await openUsageOptions(page);
+  const sources = page.getByTestId("usage-options-sources");
+  await expect(sources).toHaveText("Sources");
+  await page.getByTestId("usage-options-api-sources").click();
+  const url = page.getByTestId("usage-api-source-base-url");
+  await url.fill("https://gateway.example/unsaved");
+  await page.clock.install();
+  await sources.hover();
+  await page.clock.fastForward(400);
+  await expect(url).toHaveValue("https://gateway.example/unsaved");
 });
 
 async function checkConnectionLinks(
@@ -167,7 +213,15 @@ for (const { width, mode } of [
         await openUsageOptions(page);
         await page.getByTestId("usage-options-api-sources").click();
       };
-      await manage();
+      if (mode === "sub2api") {
+        await openUsageOptions(page);
+        const sources = page.getByTestId("usage-options-sources");
+        await expect(sources).toHaveText("Sources");
+        await sources.click();
+        await page.getByTestId("usage-add-api-source").click();
+      } else {
+        await manage();
+      }
       const url = page.getByTestId("usage-api-source-base-url");
       const key = page.getByTestId("usage-api-source-key");
       const save = page.getByTestId("usage-api-source-save");
@@ -214,7 +268,14 @@ for (const { width, mode } of [
       await page.screenshot({ path: testInfo.outputPath("authorize.png") });
       await save.click();
       await expect(key).toHaveValue("");
-      await expect(page.getByText(account, { exact: true }).first()).toBeAttached();
+      if (mode === "sub2api") {
+        await expect(page.getByTestId("usage-api-source-success")).toContainText(
+          "API source added",
+        );
+        await expect(page.getByRole("button", { name: "Remove", exact: true })).toHaveCount(0);
+      } else {
+        await expect(page.getByText(account, { exact: true }).first()).toBeAttached();
+      }
       await closeUsageOptions(page);
       const card = usageModal(page)
         .locator('[data-testid^="usage-report-managed."]')

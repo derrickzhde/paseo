@@ -2700,6 +2700,8 @@ export const zhCN: TranslationResources = {
   },
   providerUsage: {
     apiSources: "API 来源",
+    addApiSource: "添加 API 来源",
+    apiSourceAdded: "已添加 API 来源。未选中会话时，“使用情况”会显示该来源的用量。",
     apiSourcesEmpty: "还没有 API 来源。",
     apiSourcesLoading: "正在加载 API 来源…",
     apiSourcesSub2apiHint: "显示接口返回的时间窗口、美元配额或钱包余额。",

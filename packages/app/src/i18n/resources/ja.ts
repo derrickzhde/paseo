@@ -2744,6 +2744,9 @@ export const ja: TranslationResources = {
   },
   providerUsage: {
     apiSources: "API ソース",
+    addApiSource: "API ソースを追加",
+    apiSourceAdded:
+      "API ソースを追加しました。チャットが選択されていないときに「使用状況」にレポートが表示されます。",
     apiSourcesEmpty: "API ソースはまだありません。",
     apiSourcesLoading: "API ソースを読み込んでいます…",
     apiSourcesSub2apiHint:

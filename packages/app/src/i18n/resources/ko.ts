@@ -2746,6 +2746,8 @@ export const ko: TranslationResources = {
   },
   providerUsage: {
     apiSources: "API 소스",
+    addApiSource: "API 소스 추가",
+    apiSourceAdded: "API 소스를 추가했습니다. 선택한 채팅이 없을 때 사용량에 보고서가 표시됩니다.",
     apiSourcesEmpty: "아직 API 소스가 없습니다.",
     apiSourcesLoading: "API 소스를 불러오는 중…",
     apiSourcesSub2apiHint: "보고된 사용 기간과 달러 할당량 또는 지갑 잔액을 표시합니다.",

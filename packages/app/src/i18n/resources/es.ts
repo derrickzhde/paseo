@@ -2776,6 +2776,9 @@ export const es: TranslationResources = {
   },
   providerUsage: {
     apiSources: "Fuentes de API",
+    addApiSource: "Agregar fuente de API",
+    apiSourceAdded:
+      "Se agregó la fuente de API. El informe aparece en Uso cuando no hay ningún chat seleccionado.",
     apiSourcesEmpty: "Todavía no hay fuentes de API.",
     apiSourcesLoading: "Cargando fuentes de API…",
     apiSourcesSub2apiHint:

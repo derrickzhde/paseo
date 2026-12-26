@@ -2747,6 +2747,8 @@ export const en = {
   },
   providerUsage: {
     apiSources: "API sources",
+    addApiSource: "Add API source",
+    apiSourceAdded: "API source added. Its report appears in Usage when no chat is selected.",
     apiSourcesEmpty: "No API sources yet.",
     apiSourcesLoading: "Loading API sources…",
     apiSourcesSub2apiHint: "Shows reported time windows and dollar quotas or wallet balances.",

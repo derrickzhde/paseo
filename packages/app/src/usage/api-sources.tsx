@@ -37,6 +37,11 @@ interface SourceList {
   storage: ApiSourceStorage;
 }
 
+interface SourceFeedback {
+  variant: "success" | "error";
+  message: string;
+}
+
 const TEMPLATE_OPTIONS: SegmentedControlOption<UsageSourceTemplate>[] = [
   { value: "sub2api", label: "Sub2API" },
   { value: "codex", label: "Codex" },
@@ -82,7 +87,7 @@ const FIELD_ERROR_KEY = {
  * Managed API usage sources for one host. Secrets live only in this page's draft state: a save,
  * a cancel, or a host change drops them, and the host change remounts the page.
  */
-export function ApiSourcesPage({ serverId }: { serverId: string }) {
+export function ApiSourcesPage({ serverId, addOnly }: { serverId: string; addOnly?: boolean }) {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const compact = useIsCompactFormFactor();
@@ -94,7 +99,7 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
   const [formKey, setFormKey] = useState(0);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<SourceFeedback | null>(null);
   // Only the latest request may update the page. Unmount bumps it, dropping pending answers.
   const requestRef = useRef(0);
   useEffect(
@@ -107,10 +112,14 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
   const endpoint = apiSourceEndpoint(draft);
   const errors = useMemo(() => validateApiSourceDraft(draft, storage), [draft, storage]);
 
-  const applyList = useCallback((result: SourceList) => {
-    setSources(result.sources);
-    setStorage(result.storage);
-  }, []);
+  const applyList = useCallback(
+    (result: SourceList) => {
+      // The shortcut needs the host's storage policy, but never its saved account rows.
+      if (!addOnly) setSources(result.sources);
+      setStorage(result.storage);
+    },
+    [addOnly],
+  );
 
   const run = useCallback(
     async <T,>(
@@ -121,12 +130,12 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
       const request = ++requestRef.current;
       const isCurrent = () => request === requestRef.current;
       setBusy(true);
-      setError(null);
+      setFeedback(null);
       try {
         const result = await operation();
         if (isCurrent()) apply(result);
       } catch (cause) {
-        if (isCurrent()) setError(failure(cause));
+        if (isCurrent()) setFeedback({ variant: "error", message: failure(cause) });
       } finally {
         if (isCurrent()) setBusy(false);
       }
@@ -145,7 +154,7 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
   }, [load]);
 
   const change = useCallback((patch: Partial<ApiSourceDraft>) => {
-    setError(null);
+    setFeedback(null);
     setDraft((current) => updateApiSourceDraft(current, patch));
   }, []);
   const changeLabel = useCallback((label: string) => change({ label }), [change]);
@@ -164,7 +173,7 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
     setDraft(EMPTY_API_SOURCE_DRAFT);
     setFormKey((key) => key + 1);
     setAttempted(false);
-    setError(null);
+    setFeedback(null);
   }, []);
 
   const save = useCallback(async () => {
@@ -185,11 +194,26 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
       (result) => {
         applyList(result);
         clear();
+        if (addOnly)
+          setFeedback({ variant: "success", message: t("providerUsage.apiSourceAdded") });
         void queryClient.invalidateQueries({ queryKey: usageReportsQueryKey(serverId) });
       },
       (cause) => t(ERROR_KEY[apiSourceErrorCode(cause)]),
     );
-  }, [applyList, busy, client, clear, draft, endpoint, errors, queryClient, run, serverId, t]);
+  }, [
+    addOnly,
+    applyList,
+    busy,
+    client,
+    clear,
+    draft,
+    endpoint,
+    errors,
+    queryClient,
+    run,
+    serverId,
+    t,
+  ]);
 
   const remove = useCallback(
     async (source: ManagedUsageSource) => {
@@ -223,6 +247,7 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
   const keyError = fieldError("apiKey");
   const authorizationError = fieldError("authorization");
   const privateFileError = fieldError("privateFile");
+  const formWidth = compact ? undefined : styles.desktopForm;
   const canSave =
     client !== null &&
     storage !== null &&
@@ -233,21 +258,25 @@ export function ApiSourcesPage({ serverId }: { serverId: string }) {
 
   return (
     <MenuSettingsRows>
-      {error ? <Alert variant="error" description={error} testID="usage-api-source-error" /> : null}
+      {feedback ? (
+        <View style={formWidth}>
+          <Alert
+            variant={feedback.variant}
+            description={feedback.message}
+            testID={`usage-api-source-${feedback.variant}`}
+          />
+        </View>
+      ) : null}
       {sources.map((source) => (
         <ApiSourceRow key={source.id} source={source} disabled={busy} onRemove={remove} />
       ))}
-      {storage !== null && sources.length === 0 ? (
+      {!addOnly && storage !== null && sources.length === 0 ? (
         <SettingsRow label={t("providerUsage.apiSourcesEmpty")} />
       ) : null}
       {storage === null && busy ? (
         <SettingsRow label={t("providerUsage.apiSourcesLoading")} />
       ) : null}
-      <View
-        key={formKey}
-        style={[styles.form, !compact && styles.desktopForm]}
-        testID="usage-api-source-form"
-      >
+      <View key={formKey} style={[styles.form, formWidth]} testID="usage-api-source-form">
         <SourceTemplateFields
           serverId={serverId}
           template={draft.template}
