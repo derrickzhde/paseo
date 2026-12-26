@@ -2,10 +2,12 @@ import type { AgentStreamEvent } from "../agent-sdk-types.js";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { parentAddressLabels } from "@getpaseo/protocol/agent-labels";
 import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
+import { MAX_WEBSOCKET_MESSAGE_BYTES } from "@getpaseo/protocol/websocket-message-limit";
 import type {
   AgentActiveTurnBehavior,
   AgentSnapshotPayload,
   DaemonPermission,
+  UploadedFileAttachment,
 } from "@getpaseo/protocol/messages";
 import { resolveWorkspaceIsolation } from "@getpaseo/protocol/workspace-isolation";
 import { randomUUID } from "node:crypto";
@@ -21,6 +23,7 @@ import {
 import type { DaemonTransportFactory } from "@getpaseo/client/internal/daemon-client-transport-types";
 import type { HostDirectory } from "@getpaseo/protocol/hosts";
 import type { ConnectedHosts } from "../../connected-hosts/index.js";
+import { readUploadedImageFile } from "../../file-upload/index.js";
 import { resolveRequiredProviderModel } from "../mcp-shared.js";
 import {
   selectCompatAgentMcpList,
@@ -60,6 +63,10 @@ function isAmbiguousPromptFailure(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith("Timeout waiting for message");
 }
 export interface HostOperationContext extends PaseoToolExecutionContext {
+  promptImages?: {
+    paseoHome: string;
+    attachments: Array<UploadedFileAttachment & { role: "image" }>;
+  };
   /** The calling agent as the remote host cannot see it; absent for callers with no agent. */
   remoteCaller?: {
     canSteer: boolean;
@@ -191,6 +198,8 @@ export function createToolHosts(
             for (const listener of closes) listener(error);
           });
         return {
+          // The route queues writes synchronously. Let uploadFile pace chunks with a ping.
+          supportsDrain: false,
           send: (data) => {
             if (!route) throw new Error("Host route is not open");
             try {
@@ -430,6 +439,43 @@ async function fetchAllCompatWorkspaces(
   return collected;
 }
 
+async function remotePromptImages(
+  client: DaemonClient,
+  images: HostOperationContext["promptImages"],
+  idempotencyKey?: string,
+) {
+  if (!images) return {};
+  // COMPAT(uploadedImageAttachments): added in v0.18.2, remove gate after 2027-06-01.
+  if (!client.getLastServerInfoMessage()?.features?.uploadedImageAttachments) {
+    throw new PaseoToolInputError("Update the destination host to receive image attachments.");
+  }
+  // Explicit create retries must fingerprint the same bytes. Upload IDs change on every attempt.
+  const inline = [];
+  let encodedBytes = 0;
+  const attachments = [];
+  for (const uploadedImage of images.attachments) {
+    const { bytes } = await readUploadedImageFile({ paseoHome: images.paseoHome, uploadedImage });
+    if (idempotencyKey !== undefined) {
+      encodedBytes += Math.ceil(bytes.length / 3) * 4;
+      if (encodedBytes > MAX_WEBSOCKET_MESSAGE_BYTES) {
+        throw new PaseoToolInputError(
+          "Images exceed the message limit for a keyed agent creation.",
+        );
+      }
+      inline.push({ data: bytes.toString("base64"), mimeType: uploadedImage.mimeType });
+      continue;
+    }
+    const { file, error } = await client.uploadFile({
+      fileName: uploadedImage.fileName,
+      mimeType: uploadedImage.mimeType,
+      bytes,
+    });
+    if (!file) throw new PaseoToolInputError(error ?? "Image upload failed.");
+    attachments.push({ ...file, role: "image" as const });
+  }
+  return inline.length ? { images: inline } : { attachments };
+}
+
 export function createHostResolver(input: {
   serverId: string;
   local: HostOperations;
@@ -452,7 +498,7 @@ export function createHostResolver(input: {
         throw new Error("This caller is restricted to its local working directory");
       return input.hosts().use(destination, async (client) =>
         action({
-          async createAgent(args) {
+          async createAgent(args, context) {
             const parsed = remoteCreate.parse(args);
             const { provider, model } = resolveRequiredProviderModel(parsed.provider);
             input.callerPolicy.assertMutableLabels(parsed.labels);
@@ -485,6 +531,7 @@ export function createHostResolver(input: {
               ...(inheritAgentBackground(parsed.background, caller) ? { background: true } : {}),
               labels,
               initialPrompt: parsed.initialPrompt,
+              ...(await remotePromptImages(client, context.promptImages, parsed.idempotencyKey)),
               idempotencyKey: parsed.idempotencyKey,
             });
             return result({
@@ -516,6 +563,7 @@ export function createHostResolver(input: {
             }
             const receipt = await client
               .sendMessage(agentId, args.prompt as string, {
+                ...(await remotePromptImages(client, context.promptImages)),
                 sessionMode: input.callerAgentId
                   ? (args.sessionMode as string | undefined)
                   : undefined,

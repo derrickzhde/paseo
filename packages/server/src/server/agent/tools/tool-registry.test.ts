@@ -109,6 +109,11 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
       scope: "both",
       permission: "workspace.write",
     });
+    expect(catalog.getTool("list_prompt_images")).toMatchObject({
+      group: "orchestration",
+      scope: "agent",
+      permission: "workspace.read",
+    });
     expect(catalog.getTool("list_agents")).toMatchObject({
       group: "orchestration",
       scope: "both",
@@ -246,6 +251,7 @@ describe("Paseo Tool Registry grouping, scope, and permission metadata", () => {
     );
 
     expect(fullTopLevel.getTool("list_agents")).toBeDefined();
+    expect(fullTopLevel.getTool("list_prompt_images")).toBeUndefined();
     expect(fullTopLevel.getTool("create_schedule")).toBeDefined();
     expect(fullTopLevel.getTool("create_heartbeat")).toBeUndefined();
     expect(fullTopLevel.getTool("delete_heartbeat")).toBeUndefined();

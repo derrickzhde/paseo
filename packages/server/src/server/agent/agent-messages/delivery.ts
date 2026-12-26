@@ -454,7 +454,7 @@ function modeGroups(messages: readonly Admitted[]): Admitted[][] {
   return dispatchGroups({ entries: messages, boundaryOf: boundaryOfAdmitted });
 }
 
-function toUploadedImageAttachments(
+export function toUploadedImageAttachments(
   uploadedImages: readonly UploadedImage[] | undefined,
 ): Array<UploadedFileAttachment & { role: "image" }> {
   return (uploadedImages ?? []).map((image) => ({

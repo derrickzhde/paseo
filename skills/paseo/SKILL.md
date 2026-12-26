@@ -108,7 +108,9 @@ Agent-scoped `create_agent` defaults `subscribe` to `true` when attached (`detac
 
 ## Sending prompts to agents
 
-**`send_agent_prompt`** — `{ agentId, prompt, activeTurnBehavior? }`. Sends a follow-up to an existing agent and returns at once.
+**`send_agent_prompt`** — `{ agentId, prompt, imageIds?, activeTurnBehavior? }`. Sends a follow-up to an existing agent and returns at once.
+
+To relay inline images, call **`list_prompt_images`** with no arguments in the sending agent. It lists that agent's images by message, newest first, with positions starting at 1. Pass the selected IDs in order as `imageIds` on `create_agent` or `send_agent_prompt`. Use only the images needed for the task. A recipient forwarding an image again looks up its own IDs.
 
 Leave `activeTurnBehavior` out unless you want non-default handling when the agent is mid-turn:
 

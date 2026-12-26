@@ -272,6 +272,22 @@ export class SqliteTimelineBackend implements AgentTimelineBackend {
     });
   }
 
+  imageRows(scope: TimelineScope): ProjectedTimelineRow[] {
+    return this.database.read((sql) => {
+      const { id } = requireScope(sql, scope);
+      return sql
+        .all<RowRecord>(
+          `SELECT seq_start, item_type, row FROM timeline_rows WHERE ${ACTIVE} AND (
+          (item_type = 'user_message' AND json_array_length(row, '$.item.images') > 0)
+          OR (item_type = 'tool_call' AND identity GLOB 'paseo-agent-message:*'
+            AND json_array_length(row, '$.item.agentMessage.images') > 0)
+        ) ORDER BY seq_start DESC`,
+          id,
+        )
+        .map(parseRow);
+    });
+  }
+
   setRewind(scope: TimelineScope, rewind: TimelineRewindIntent | null): TimelineHead {
     return this.database.write((sql) => {
       const record = requireScope(sql, scope);

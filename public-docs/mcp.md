@@ -12,7 +12,7 @@ Paseo exposes its automation surface in two places: built-in Paseo tools for age
 
 ## Built-in Paseo tools
 
-Agents launched by Paseo receive Paseo's built-in tool catalog automatically (`daemon.tools.enabled: true` by default). The catalog includes 71 built-in tools across four groups, plus any tools registered by installed plugins.
+Agents launched by Paseo receive Paseo's built-in tool catalog automatically (`daemon.tools.enabled: true` by default). The catalog includes 72 built-in tools across four groups, plus any tools registered by installed plugins.
 
 | Setting                              | Default | Tools included                                                                                                                          |
 | ------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |

@@ -3,7 +3,11 @@ import { changeRequestStatusSchema } from "../../../services/change-request-sour
 import { registerPluginTools } from "./plugin-tools.js";
 import type { AgentSubscriptions } from "../agent-subscriptions/index.js";
 import type { AgentMessageDelivery } from "../agent-messages/index.js";
-import type { AgentMessageReceipt } from "../agent-messages/delivery.js";
+import {
+  toUploadedImageAttachments,
+  type AgentMessageReceipt,
+} from "../agent-messages/delivery.js";
+import { MAX_IMAGES_PER_PROMPT } from "../preprocess-image.js";
 import {
   describeSubscribedUpdates,
   TOP_LEVEL_QUEUED_PROMPT_GUIDANCE,
@@ -11,6 +15,7 @@ import {
 import {
   createHostResolver,
   type HostOperation,
+  type HostOperationContext,
   type HostOperations,
   type ToolHosts,
 } from "../host-operations/index.js";
@@ -797,6 +802,47 @@ function createToolCatalog(
     if (!options.agentMessages) throw new Error("Agent message delivery is not configured");
     return options.agentMessages();
   }
+
+  async function callerPromptImages() {
+    if (!callerAgentId) throw new PaseoToolInputError("Prompt images require a calling agent.");
+    const rows = await agentManager.getPromptImageRows(callerAgentId);
+    return rows.flatMap(({ item, seqStart, timestamp, rejected, providerMessageId }) => {
+      if (rejected && !providerMessageId) return [];
+      const peer = item.type === "tool_call" ? item.agentMessage : undefined;
+      if (peer && peer.event !== "message") return [];
+      const images = item.type === "user_message" ? item.images : peer?.images;
+      return (images ?? []).map((image, index, all) => ({
+        image,
+        summary: {
+          // An upload can appear more than once, even within the same message.
+          id: `${image.id}:${seqStart}:${index + 1}`,
+          fileName: image.fileName,
+          mimeType: image.mimeType,
+          size: image.size,
+          timestamp,
+          position: index + 1,
+          count: all.length,
+          senderAgentId: peer?.sender.id,
+        },
+      }));
+    });
+  }
+
+  async function selectPromptImages(ids: string[]) {
+    const paseoHome = options.paseoHome;
+    if (!paseoHome) throw new PaseoToolInputError("Image uploads are unavailable.");
+    if (new Set(ids).size !== ids.length) throw new PaseoToolInputError("Duplicate image ID.");
+    const available = new Map(
+      (await callerPromptImages()).map(({ image, summary }) => [summary.id, image]),
+    );
+    const selected = ids.map((id) => {
+      const image = available.get(id);
+      if (!image) throw new PaseoToolInputError("Unknown image ID. Use list_prompt_images.");
+      return image;
+    });
+    return { paseoHome, attachments: toUploadedImageAttachments(selected) };
+  }
+
   function agentSubscriptions(): AgentSubscriptions {
     if (!options.agentSubscriptions) throw new Error("Agent subscriptions are not configured");
     return options.agentSubscriptions();
@@ -959,7 +1005,7 @@ function createToolCatalog(
     name: BuiltInToolName,
     config: PaseoToolConfig,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tool handlers are schema-validated at registration boundaries.
-    handler: (input: any, context: PaseoToolExecutionContext) => Promise<PaseoToolResult>,
+    handler: (input: any, context: HostOperationContext) => Promise<PaseoToolResult>,
   ) => {
     builtinNames.add(name);
     const metadata = BUILTIN_TOOL_METADATA[name];
@@ -999,7 +1045,7 @@ function createToolCatalog(
       };
       handler = async ({ serverId, ...input }, context) => {
         const destination = serverId ?? options.serverId;
-        const operationContext =
+        const operationContext: HostOperationContext =
           name === "send_agent_prompt" && destination !== options.serverId && callerAgentId
             ? {
                 ...context,
@@ -1013,8 +1059,15 @@ function createToolCatalog(
                     }) ?? false,
                 },
               }
-            : context;
+            : { ...context };
         try {
+          if (
+            (name === "create_agent" || name === "send_agent_prompt") &&
+            input.imageIds !== undefined
+          ) {
+            operationContext.promptImages = await selectPromptImages(input.imageIds);
+            delete input.imageIds;
+          }
           const response = await hostResolver.use(serverId, (host) =>
             host[operation](input, operationContext),
           );
@@ -1491,8 +1544,17 @@ function createToolCatalog(
         "Existing workspace id. Agent-scoped calls default to the caller workspace; top-level calls create a new local workspace when omitted.",
       ),
   };
+  const imageIds = z
+    .array(z.string().min(1))
+    .min(1)
+    .max(MAX_IMAGES_PER_PROMPT)
+    .optional()
+    .describe(
+      "Forward selected inline images in this order. Use IDs from list_prompt_images in your own conversation.",
+    );
   const agentToAgentInputSchema = {
     ...canonicalCreateAgentFields,
+    imageIds,
     detached: z
       .boolean()
       .optional()
@@ -1563,6 +1625,7 @@ function createToolCatalog(
   };
   const agentToAgentSendAgentPromptInputSchema = {
     ...commonSendAgentPromptInputSchema,
+    imageIds,
     activeTurnBehavior: AgentActiveTurnBehaviorSchema.optional().describe(
       'Default "steer": the message joins the running turn, or waits until the turn ends if the provider cannot steer. "queue": the message waits until the running turn ends. "interrupt": the running turn stops and a new turn starts with the message. A steer or interrupt carries earlier agent-queued messages ahead of it (never human-queued items), in order.',
     ),
@@ -2120,6 +2183,34 @@ function createToolCatalog(
   );
 
   registerTool(
+    "list_prompt_images",
+    {
+      title: "List prompt images",
+      description:
+        "List images received in your own conversation, newest message first, in attachment order. Pass selected IDs as imageIds to create_agent or send_agent_prompt.",
+      inputSchema: {},
+      outputSchema: {
+        images: z.array(
+          z.object({
+            id: z.string(),
+            fileName: z.string(),
+            mimeType: z.string(),
+            size: z.number(),
+            timestamp: z.string(),
+            position: z.number(),
+            count: z.number(),
+            senderAgentId: z.string().optional(),
+          }),
+        ),
+      },
+    },
+    async () => {
+      const images = (await callerPromptImages()).map(({ summary }) => summary);
+      return { content: [], structuredContent: { images } };
+    },
+  );
+
+  registerTool(
     "create_agent",
     {
       title: "Create agent",
@@ -2139,7 +2230,7 @@ function createToolCatalog(
         guidance: z.string().optional(),
       },
     },
-    async (args: unknown) => {
+    async (args: unknown, { promptImages }) => {
       const resolvedArgs = await resolveCreateAgentToolArgs(args);
       const { parsedArgs } = resolvedArgs;
       const settings = parsedArgs.settings ?? {};
@@ -2169,6 +2260,7 @@ function createToolCatalog(
           provider: parsedArgs.provider,
           title: parsedArgs.title,
           initialPrompt: parsedArgs.initialPrompt,
+          attachments: promptImages?.attachments,
           config: createConfig,
           cwd: resolvedArgs.cwd,
           workspaceId: resolvedArgs.workspaceId,
@@ -2513,7 +2605,10 @@ function createToolCatalog(
         guidance: z.string().optional(),
       },
     },
-    async ({ agentId: requestedAgentId, prompt, sessionMode, activeTurnBehavior }) => {
+    async (
+      { agentId: requestedAgentId, prompt, sessionMode, activeTurnBehavior },
+      { promptImages },
+    ) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       const useQueue = Boolean(callerAgentId) || activeTurnBehavior === "queue";
       if (useQueue) await assertQueueRecipientExists(agentId);
@@ -2551,6 +2646,7 @@ function createToolCatalog(
           recipientId: agentId,
           messageId,
           text: prompt,
+          attachments: promptImages?.attachments,
           source: callerAgentId
             ? {
                 kind: "agent-message",

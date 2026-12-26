@@ -1,6 +1,6 @@
 ---
 title: MCP 工具
-description: 全部 71 个内置 Paseo MCP 工具的作用域、参数、默认值与浏览器错误码的完整参考。
+description: 全部 72 个内置 Paseo MCP 工具的作用域、参数、默认值与浏览器错误码的完整参考。
 nav: MCP 工具
 order: 71
 category: References
@@ -8,10 +8,10 @@ category: References
 
 # MCP 工具
 
-Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
+Paseo 全部 72 个内置工具的完整参考，分为两个作用域：
 
 - **`both`（40 个工具）**：对 Paseo 内部运行的 Agent 以及外部 `/mcp` 客户端均可用（受客户端访问权限预设和 daemon 工具组配置限制）。
-- **`agent`（31 个工具）**：仅对 Paseo 内部运行的 Agent 可用（订阅、heartbeat、变更请求监听、语音和浏览器自动化）。
+- **`agent`（32 个工具）**：仅对 Paseo 内部运行的 Agent 可用（提示词图片、订阅、heartbeat、变更请求监听、语音和浏览器自动化）。
 
 关于配置、Provider 策略、Bearer Token 和 OAuth，请参阅 [MCP 服务器](/docs/mcp)；关于启用浏览器自动化，请参阅 [浏览器](/docs/browser)。
 
@@ -165,6 +165,14 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 ## Agent {#agents}
 
+:::entry[`list_prompt_images` — 列出当前对话的图片 {#list_prompt_images}]
+**作用域**：`agent` · **分组**：`orchestration` · **权限**：`workspace.read`
+
+无需参数。按消息从新到旧列出当前 Agent 收到的图片，包括其他 Agent 转发的图片。每条消息内按附件顺序排列，`position` 从 1 开始。结果仅含图片 ID 和元数据，不含文件路径或图片内容。
+
+将所选图片的 ID 按发送顺序传给 `create_agent` 或 `send_agent_prompt` 的 `imageIds`。省略该参数时只发送文本。重复或不可用的 ID 会导致整个请求失败。跨主机转发时，Paseo 将所选图片上传到目标主机。接收方再次转发前需在自己的对话中查询 ID。
+:::
+
 :::entry[`create_agent` — 创建并启动 Agent {#create_agent}]
 **作用域**：`both` · **分组**：`orchestration` · **权限**：`workspace.write`
 
@@ -175,6 +183,7 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 | `title`         | `string`                 | 是   | 简短描述性标题（1–60 个字符）。                                                                                               |
 | `provider`      | `string`                 | 是   | 必填 `provider/model` 对（例如 `codex/gpt-5.4`）。                                                                            |
 | `initialPrompt` | `string`                 | 是   | 创建后立即执行的首条任务提示词。                                                                                              |
+| `imageIds`      | `string[]`               | 否   | 仅限 Agent。按顺序转发 `list_prompt_images` 返回的图片 ID 所对应的图片。                                                      |
 | `workspaceId`   | `string`                 | 否   | 已有工作区 ID。                                                                                                               |
 | `labels`        | `Record<string, string>` | 否   | 要设置在 Agent 上的标签。                                                                                                     |
 | `settings`      | `object`                 | 否   | 初始运行时设置：`{ modeId?, thinkingOptionId?, features?, systemPrompt? }`。                                                  |
@@ -194,6 +203,7 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 | -------------------- | ----------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agentId`            | `string`                            | 是   | 完整 Agent UUID 或唯一 ID 前缀。                                                                                                                                                                    |
 | `prompt`             | `string`                            | 是   | 要发送的提示词文本。                                                                                                                                                                                |
+| `imageIds`           | `string[]`                          | 否   | 仅限 Agent。按顺序转发 `list_prompt_images` 返回的图片 ID 所对应的图片。                                                                                                                            |
 | `sessionMode`        | `string`                            | 否   | 执行该提示词前可选切换的运行模式 ID。                                                                                                                                                               |
 | `activeTurnBehavior` | `"steer" \| "queue" \| "interrupt"` | 否   | 对方正在执行轮次时的投递行为。Agent 作用域默认 `"steer"`（若 Provider 不支持 steer 则回退 `"queue"`）；顶层作用域默认 `"interrupt"`（若 Provider 不支持 steer，`"steer"` 会回退为 `"interrupt"`）。 |
 | `serverId`           | `string`                            | 否   | 来自 `list_hosts` 的目标主机 ID；省略表示当前主机。                                                                                                                                                 |

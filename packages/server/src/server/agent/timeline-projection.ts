@@ -132,6 +132,15 @@ export function mergeToolCallItems(
     metadata: mergedMetadata,
   };
 
+  // The provider echoes the sender envelope without Paseo's upload references.
+  if (
+    existing.agentMessage?.images &&
+    incoming.agentMessage?.event === "message" &&
+    !incoming.agentMessage.images
+  ) {
+    merged.agentMessage = { ...incoming.agentMessage, images: existing.agentMessage.images };
+  }
+
   if (incoming.status === "failed") {
     merged.error = incoming.error;
   } else if (incoming.status === "completed" || incoming.status === "canceled") {

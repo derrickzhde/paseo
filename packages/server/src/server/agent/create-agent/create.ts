@@ -82,6 +82,7 @@ export interface CreateAgentFromMcpInput {
   provider: string;
   title: string;
   initialPrompt?: string;
+  attachments?: AgentAttachment[];
   config?: Partial<AgentSessionConfig>;
   cwd?: string;
   workspaceId?: string;
@@ -347,6 +348,12 @@ async function resolveMcpCreateAgent(
   });
 
   const trimmedPrompt = input.initialPrompt?.trim() ?? "";
+  const { prompt, uploadedImages } = await resolveAgentPrompt({
+    paseoHome: dependencies.paseoHome,
+    text: trimmedPrompt,
+    attachments: input.attachments,
+    logger: dependencies.logger,
+  });
   return {
     config: buildMcpSessionConfig({
       input,
@@ -364,7 +371,8 @@ async function resolveMcpCreateAgent(
       background: inheritAgentBackground(input.background, parentAgent),
       env: input.env,
     },
-    prompt: trimmedPrompt ? trimmedPrompt : undefined,
+    prompt: prompt || undefined,
+    ...(uploadedImages.length ? { uploadedImages } : {}),
     source: input.callerAgentId
       ? { kind: "agent-message", agentId: input.callerAgentId }
       : undefined,

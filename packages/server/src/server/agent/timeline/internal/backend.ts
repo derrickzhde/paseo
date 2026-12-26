@@ -166,6 +166,8 @@ export interface AgentTimelineBackend {
   isRetired(scope: TimelineScope, entry: TimelineEntry): MaybePromise<boolean>;
   /** Active user prompt rows in display order, read without the rest of the history. */
   promptRows(scope: TimelineScope): MaybePromise<ProjectedTimelineRow[]>;
+  /** Active prompts with images, including peer deliveries, newest first. */
+  imageRows(scope: TimelineScope): MaybePromise<ProjectedTimelineRow[]>;
   setRewind(scope: TimelineScope, rewind: TimelineRewindIntent | null): MaybePromise<TimelineHead>;
   setProviderSwitch(
     scope: TimelineScope,

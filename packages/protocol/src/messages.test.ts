@@ -648,6 +648,23 @@ test("agent messages are an optional semantic payload on existing tool rows", ()
     ...legacy,
     agentMessage,
   });
+  const withImage = {
+    ...legacy,
+    agentMessage: {
+      ...agentMessage,
+      event: "message",
+      images: [
+        {
+          id: "upload_1",
+          fileName: "a.png",
+          mimeType: "image/png",
+          size: 70,
+          path: "/uploads/a.png",
+        },
+      ],
+    },
+  };
+  expect(AgentTimelineItemPayloadSchema.parse(withImage)).toEqual(withImage);
   expect(
     AgentTimelineItemPayloadSchema.safeParse({
       ...legacy,

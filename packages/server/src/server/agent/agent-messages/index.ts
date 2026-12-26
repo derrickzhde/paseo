@@ -6,6 +6,7 @@ export {
   parseAgentMessages,
   prepareAgentMessage,
   projectAgentMessages,
+  projectedMessageIds,
   formatSystemNotificationPrompt,
   type AgentPromptSource,
 } from "./envelope.js";

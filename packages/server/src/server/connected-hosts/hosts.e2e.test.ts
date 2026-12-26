@@ -1701,6 +1701,130 @@ test("cancelling a logical scope during admission settles it and releases its ow
   await delivery.close();
 });
 
+test("agent MCP relays selected inline images through local and connected agents", async () => {
+  const pictures = [
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X1r0AAAAASUVORK5CYII=",
+  ].map((data) => ({ data, mimeType: "image/png" }));
+  const received: unknown[] = [];
+  const recordingClients = () =>
+    createTestAgentClients({
+      onStartTurn(prompt) {
+        if (Array.isArray(prompt)) received.push(prompt.filter((block) => block.type === "image"));
+      },
+    });
+  const a = await daemon({ agentClients: recordingClients() });
+  const b = await daemon({ agentClients: recordingClients() });
+  const { paseo, client } = await api(a);
+  await paseo.hosts.add({ connection: `127.0.0.1:${b.port}`, label: "Destination" });
+  const serverId = (await online(paseo)).hosts[0]!.serverId!;
+  const workspace = await paseo.workspaces.create({
+    source: { kind: "directory", path: a.workDir },
+  });
+  const parent = await client.createAgent({
+    provider: "claude",
+    model: "claude-test",
+    cwd: a.workDir,
+    workspaceId: workspace.id,
+    initialPrompt: "Compare these images",
+    images: pictures,
+  });
+  async function connect(host: TestPaseoDaemon, agentId: string) {
+    const mcp = new Client({ name: "image-relay", version: "1" });
+    cleanup.push(() => mcp.close());
+    await mcp.connect(mcpTransport(host, agentId));
+    return mcp;
+  }
+  async function listImages(mcp: Client) {
+    const result = await mcp.callTool({ name: "list_prompt_images", arguments: {} });
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result)).not.toContain("uploads/");
+    expect(JSON.stringify(result)).not.toContain("iVBOR");
+    return z
+      .object({ images: z.array(z.object({ id: z.string(), position: z.number() })) })
+      .parse(result.structuredContent).images;
+  }
+  const sender = await connect(a, parent.id);
+  const images = await listImages(sender);
+  expect(images.map((image) => image.position)).toEqual([1, 2]);
+  const first = images[0]!.id;
+  const second = images[1]!.id;
+  const create = {
+    title: "Reader",
+    provider: "claude/claude-test",
+    initialPrompt: "Read these",
+    subscribe: false,
+  };
+  const local = await sender.callTool({
+    name: "create_agent",
+    arguments: { ...create, imageIds: [second] },
+  });
+  expect(local.isError).not.toBe(true);
+  const localId = String(local.structuredContent?.agentId);
+  const reader = await connect(a, localId);
+  const forwarded = await listImages(reader);
+  expect(forwarded).toHaveLength(1);
+  const destination = await sender.callTool({
+    name: "create_workspace",
+    arguments: { serverId, isolation: "local", path: b.workDir },
+  });
+  const remoteArgs = {
+    ...create,
+    serverId,
+    workspaceId: destination.structuredContent?.workspaceId,
+  };
+  const invalid = await reader.callTool({
+    name: "create_agent",
+    arguments: { ...remoteArgs, imageIds: [forwarded[0]!.id, first] },
+  });
+  expect(invalid.isError).toBe(true);
+  const remote = await reader.callTool({
+    name: "create_agent",
+    arguments: { ...remoteArgs, imageIds: [forwarded[0]!.id] },
+  });
+  expect(remote.isError).not.toBe(true);
+  const remoteId = String(remote.structuredContent?.agentId);
+  const send = await sender.callTool({
+    name: "send_agent_prompt",
+    arguments: {
+      serverId,
+      agentId: remoteId,
+      prompt: "Compare in reverse",
+      imageIds: [second, first],
+      activeTurnBehavior: "queue",
+    },
+  });
+  expect(send.isError).not.toBe(true);
+  const [red, white] = pictures.map(({ data, mimeType }) => ({ type: "image", data, mimeType }));
+  await expect
+    .poll(() => received, { timeout: 10000 })
+    .toEqual([[red, white], [white], [white], [white, red]]);
+  const other = await connect(b, remoteId);
+  const remoteImages = await listImages(other);
+  expect(remoteImages).toHaveLength(3);
+  const localSend = await sender.callTool({
+    name: "send_agent_prompt",
+    arguments: {
+      agentId: localId,
+      prompt: "Read the first",
+      imageIds: [first],
+    },
+  });
+  expect(localSend.isError).not.toBe(true);
+  await expect.poll(() => received.at(4), { timeout: 10000 }).toEqual([red]);
+  expect(await listImages(reader)).toHaveLength(2);
+  const keyed = {
+    name: "create_agent",
+    arguments: { ...remoteArgs, idempotencyKey: "reader-retry", imageIds: [first] },
+  };
+  const created = await sender.callTool(keyed);
+  expect(created.isError).not.toBe(true);
+  const retried = await sender.callTool(keyed);
+  expect(retried.isError, JSON.stringify(retried.content)).not.toBe(true);
+  expect(retried.structuredContent?.agentId).toBe(created.structuredContent?.agentId);
+  expect(received).toHaveLength(6);
+}, 30000);
+
 test(
   "agent MCP discovers hosts, creates children on self and B, and notifies their parent",
   { timeout: 30000 },

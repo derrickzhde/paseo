@@ -1,6 +1,6 @@
 ---
 title: MCP tools
-description: Complete reference for all 71 built-in Paseo MCP tools, scopes, parameters, defaults, and browser error codes.
+description: Complete reference for all 72 built-in Paseo MCP tools, scopes, parameters, defaults, and browser error codes.
 nav: MCP tools
 order: 71
 category: References
@@ -8,10 +8,10 @@ category: References
 
 # MCP tools
 
-Complete reference for Paseo's 71 built-in tools across two scopes:
+Complete reference for Paseo's 72 built-in tools across two scopes:
 
 - **`both` (40 tools)**: available to internal Paseo agents and external `/mcp` clients (subject to client access presets and daemon tool group settings).
-- **`agent` (31 tools)**: available only to agents running inside Paseo (subscriptions, heartbeats, change-request watches, voice, and browser automation).
+- **`agent` (32 tools)**: available only to agents running inside Paseo (prompt images, subscriptions, heartbeats, change-request watches, voice, and browser automation).
 
 See [MCP server](/docs/mcp) for setup, provider policies, Bearer tokens, and OAuth, and [Browser](/docs/browser) for enabling browser automation.
 
@@ -165,6 +165,14 @@ Archives a workspace and its sessions. If archiving would interrupt work or dele
 
 ## Agents {#agents}
 
+:::entry[`list_prompt_images` — List images received in this conversation {#list_prompt_images}]
+**Scope**: `agent` · **Group**: `orchestration` · **Permission**: `workspace.read`
+
+Takes no parameters. Lists images from the calling agent's active conversation, including images sent by other agents. Messages appear newest first. Within a message, `position` starts at 1 and follows attachment order. Results contain IDs and metadata without file paths or image bytes.
+
+Pass selected IDs in delivery order as `imageIds` to `create_agent` or `send_agent_prompt`. Omit the field to send text alone. Duplicate or unknown IDs reject the whole request. For a connected host, Paseo uploads the selected images to the destination. To forward them again, the recipient looks up the IDs in its own conversation.
+:::
+
 :::entry[`create_agent` — Create and start an agent {#create_agent}]
 **Scope**: `both` · **Group**: `orchestration` · **Permission**: `workspace.write`
 
@@ -175,6 +183,7 @@ Creates an agent and starts its initial turn asynchronously (returns without wai
 | `title`         | `string`                 | Yes      | Short descriptive title (1–60 characters).                                                                                                               |
 | `provider`      | `string`                 | Yes      | Required `provider/model` pair (for example `codex/gpt-5.4`).                                                                                            |
 | `initialPrompt` | `string`                 | Yes      | First task to run immediately after creation.                                                                                                            |
+| `imageIds`      | `string[]`               | No       | Agent scope only. Forward images in the given order using IDs from `list_prompt_images`.                                                                 |
 | `workspaceId`   | `string`                 | No       | Existing workspace ID.                                                                                                                                   |
 | `labels`        | `Record<string, string>` | No       | Labels to set on the agent.                                                                                                                              |
 | `settings`      | `object`                 | No       | Initial runtime settings: `{ modeId?, thinkingOptionId?, features?, systemPrompt? }`.                                                                    |
@@ -194,6 +203,7 @@ Sends a prompt to an existing agent and returns immediately without changing sub
 | -------------------- | ----------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agentId`            | `string`                            | Yes      | Full agent UUID or unique ID prefix.                                                                                                                                                                                                            |
 | `prompt`             | `string`                            | Yes      | Prompt text to send.                                                                                                                                                                                                                            |
+| `imageIds`           | `string[]`                          | No       | Agent scope only. Forward images in the given order using IDs from `list_prompt_images`.                                                                                                                                                        |
 | `sessionMode`        | `string`                            | No       | Optional mode ID to apply before running the prompt.                                                                                                                                                                                            |
 | `activeTurnBehavior` | `"steer" \| "queue" \| "interrupt"` | No       | Delivery mode when a turn is running. Default in agent scope: `"steer"` (falls back to `"queue"` if the provider cannot steer). Default in top-level scope: `"interrupt"` (`"steer"` falls back to `"interrupt"` if the provider cannot steer). |
 | `serverId`           | `string`                            | No       | Destination host ID from `list_hosts`. Omit for this host.                                                                                                                                                                                      |

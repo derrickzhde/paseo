@@ -62,6 +62,7 @@ export const BUILTIN_TOOL_METADATA = {
   rename_workspace: { group: "orchestration", scope: "both", permission: "workspace.manage" },
   update_workspace: { group: "orchestration", scope: "both", permission: "workspace.manage" },
   create_agent: { group: "orchestration", scope: "both", permission: "workspace.write" },
+  list_prompt_images: { group: "orchestration", scope: "agent", permission: "workspace.read" },
   send_agent_prompt: { group: "orchestration", scope: "both", permission: "workspace.write" },
   subscribe_agent: { group: "orchestration", scope: "agent", permission: "workspace.read" },
   unsubscribe_agent: { group: "orchestration", scope: "agent", permission: "workspace.read" },

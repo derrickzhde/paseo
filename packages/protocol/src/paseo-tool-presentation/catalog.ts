@@ -46,6 +46,7 @@ const AGENT_FIELDS = [
   "workspaceId",
   "cwd",
   "sessionMode",
+  "imageIds",
   "modeId",
   "background",
   "detached",
@@ -153,6 +154,7 @@ export const PASEO_TOOL_CATALOG = {
       outputFields: ["agentId", "status", "detached", "subscribed", "currentModeId", "cwd"],
     },
   },
+  list_prompt_images: { label: "List prompt images", completedLabel: "Listed prompt images" },
   send_agent_prompt: {
     label: "Send message",
     completedLabel: "Sent message",

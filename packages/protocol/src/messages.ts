@@ -1,4 +1,5 @@
-import { AgentMessageSchema } from "./agent-message.js";
+import { AgentMessageSchema, UploadedImageSchema } from "./agent-message.js";
+export { UploadedImageSchema } from "./agent-message.js";
 import {
   AgentQueueCollection,
   ArchivedAgentHead,
@@ -896,14 +897,6 @@ const ToolCallTimelineItemPayloadSchema: z.ZodType<ToolCallTimelineItem, unknown
     ToolCallFailedPayloadSchema,
     ToolCallCanceledPayloadSchema,
   ]);
-
-export const UploadedImageSchema = z.object({
-  id: z.string(),
-  fileName: z.string(),
-  mimeType: z.string(),
-  size: z.number().int().nonnegative(),
-  path: z.string(),
-});
 
 // zod-aot 0.20.4 miscompiles this as a nested discriminated union by omitting
 // the inner tool_call branch from the generated outer dispatch.

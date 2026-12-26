@@ -17124,6 +17124,13 @@ test.each([false, true])(
   "accepted agent prompt appears once with provider echo=%s",
   async (echo) => {
     const workdir = mkdtempSync(join(tmpdir(), "agent-message-acceptance-"));
+    const image = {
+      id: "img",
+      fileName: "s.png",
+      mimeType: "image/png",
+      size: 3,
+      path: "/tmp/s.png",
+    };
     const delivery = prepareAgentMessage(
       "Please review",
       { kind: "agent-message", agentId: "remote::sender" },
@@ -17148,6 +17155,7 @@ test.each([false, true])(
     try {
       for await (const _event of manager.streamAgent(agent.id, delivery.prompt, {
         clientMessageId: delivery.messageId,
+        uploadedImages: [image],
       })) {
       }
       expect(
@@ -17155,6 +17163,7 @@ test.each([false, true])(
       ).toEqual([
         expect.objectContaining({
           callId: "paseo-agent-message:accepted-delivery",
+          agentMessage: expect.objectContaining({ images: [image] }),
           status: "completed",
         }),
       ]);
@@ -20908,6 +20917,16 @@ test("streamAgent broadcasts canonical user_message before turn_started and isol
     const batchedPrompt = [
       formatAgentMessage({ id: "msg-1", source: null, text: "With image" }),
       formatAgentMessage({ id: "msg-2", source: null, text: "Text only" }),
+      formatAgentMessage({
+        id: "msg-3",
+        source: { kind: "agent-message", agentId: "peer" },
+        text: "Peer image",
+      }),
+      formatAgentMessage({
+        id: "msg-4",
+        source: { kind: "agent-message", agentId: "peer" },
+        text: "No image",
+      }),
     ].join("\n\n");
     const img = {
       id: "img-1",
@@ -20917,12 +20936,15 @@ test("streamAgent broadcasts canonical user_message before turn_started and isol
       path: "/tmp/shot.png",
     };
 
+    const peerImage = { ...img, id: "img-2", path: "/tmp/second.png" };
     const stream = manager.streamAgent(agent.id, batchedPrompt, {
       clientMessageId: "msg-1",
-      uploadedImages: [img],
+      uploadedImages: [img, peerImage],
       uploadedImagesByMessageId: new Map([
         ["msg-1", [img]],
         ["msg-2", []],
+        ["msg-3", [peerImage]],
+        ["msg-4", []],
       ]),
     });
     const firstYielded = await stream.next();
@@ -20953,6 +20975,11 @@ test("streamAgent broadcasts canonical user_message before turn_started and isol
       { id: "img-1" },
     ]);
     expect(userRows.find((r) => r.clientMessageId === "msg-2")?.images ?? []).toEqual([]);
+    expect(await manager.getPromptImageRows(agent.id)).toMatchObject([
+      { item: { agentMessage: { text: "Peer image", images: [peerImage] } } },
+      { item: { type: "user_message", images: [img] } },
+    ]);
+    expect((await manager.getTimelinePrompts(agent.id)).rows).toHaveLength(2);
 
     // Rejected multi-row batches must also isolate uploaded images per queued message ID (#12499).
     session.startTurn = async () => {

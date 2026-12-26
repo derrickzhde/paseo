@@ -154,6 +154,7 @@ import {
   getNotificationOnlySourceAgentIds,
   parseAgentMessage,
   projectAgentMessages,
+  projectedMessageIds,
   type AgentPromptSource,
 } from "./agent-messages/index.js";
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
@@ -735,9 +736,18 @@ function formatSubmittedTimelineItem(input: {
   item: AgentTimelineItem;
   clientMessageId: string;
   messageId: string | undefined;
+  images: UploadedImage[];
   perMessageImages: ReadonlyMap<string, readonly UploadedImage[]> | undefined;
 }): AgentTimelineItem {
   const { item, clientMessageId, messageId, perMessageImages } = input;
+  if (item.type === "tool_call" && item.agentMessage?.event === "message") {
+    const [id] = projectedMessageIds(item);
+    if (!id) return item;
+    const images = perMessageImages ? perMessageImages.get(id) : input.images;
+    return images?.length
+      ? { ...item, agentMessage: { ...item.agentMessage, images: [...images] } }
+      : item;
+  }
   if (item.type !== "user_message") return item;
   const rowClientMessageId = item.clientMessageId ?? messageId ?? clientMessageId;
   const rowImages = perMessageImages ? [...(perMessageImages.get(rowClientMessageId) ?? [])] : null;
@@ -2421,6 +2431,11 @@ export class AgentManager {
   async getTimelinePrompts(id: string): Promise<TimelinePrompts> {
     await this.requireHistory(id);
     return await this.timeline.readPrompts({ agentId: id });
+  }
+
+  async getPromptImageRows(id: string): Promise<TimelinePrompts["rows"]> {
+    await this.requireHistory(id);
+    return this.timeline.readImageRows({ agentId: id });
   }
 
   /** The timeline head of a loaded agent, or null when this agent is not loaded. Never loads. */
@@ -9050,6 +9065,7 @@ export class AgentManager {
         item,
         clientMessageId,
         messageId: options?.messageId,
+        images,
         perMessageImages,
       });
       writes.push(
