@@ -85,6 +85,57 @@ test("hovering an empty Sources list keeps the API source draft", async ({ page 
   await expect(url).toHaveValue("https://gateway.example/unsaved");
 });
 
+for (const width of [390, 1280]) {
+  test(`search and switch plan sources at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({
+      colorScheme: width === 390 ? "dark" : "light",
+      reducedMotion: "reduce",
+    });
+    await seedSidebarFooterPreferences(page, [{ key: "usage", visible: true }]);
+    await gotoAppShell(page);
+    if (width === 390)
+      await page
+        .getByRole("button", { name: /^(Open menu|打开菜单)$/ })
+        .first()
+        .click();
+    await openUsageFromItem(page);
+    await openUsageOptions(page);
+    await page.getByTestId("usage-options-api-sources").click();
+    const picker = page.getByTestId("usage-api-source-template");
+    await picker.press("Enter");
+    await page
+      .getByPlaceholder(/Search|搜索/)
+      .last()
+      .fill("MiniMax");
+    await expect(page.getByTestId("usage-api-source-minimax-global")).toBeVisible();
+    await expect(page.getByTestId("usage-api-source-glm")).toHaveCount(0);
+    await page.getByTestId("usage-api-source-minimax").click();
+    const consent = page.getByTestId("usage-api-source-authorize");
+    await expect(consent).toContainText(
+      "api.minimax.cn/backend/account/token_plan/remains_percent",
+    );
+    await expect(page.getByTestId("usage-api-source-base-url")).toHaveCount(0);
+    const key = page.getByTestId("usage-api-source-key");
+    await key.fill("fixture-key");
+    await consent.click();
+    expect(await consent.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("plan.png") });
+    await picker.click();
+    await page.getByTestId("usage-api-source-tencent").click();
+    await expect(key).toHaveValue("");
+    await expect(page.getByTestId("usage-api-source-save")).toBeDisabled();
+    await expect(page.getByTestId("usage-api-source-id")).toHaveAttribute("type", "password");
+    await expect(consent).toContainText("DescribeTokenPlanPersonalPackage");
+    expect(await consent.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("cloud.png") });
+    await picker.click();
+    await page.getByTestId("usage-api-source-baidu").click();
+    await expect(page.getByTestId("usage-baidu-console")).toBeVisible();
+    await expect(key).toHaveCount(0);
+    await expect(consent).toHaveCount(0);
+  });
+}
 async function checkConnectionLinks(
   page: Page,
   account: string,
@@ -243,6 +294,7 @@ for (const { width, mode } of [
       await expect(authorize).toContainText(base + "/team/v1/usage");
       expect(calls).toEqual(["/first/v1/usage"]);
       if (mode !== "sub2api") {
+        await page.getByTestId("usage-api-source-template").click();
         await page.getByTestId("usage-api-source-vm2api").click();
         await expect(authorize).toContainText(base + "/team/v1/me/quota");
         await expect(page.getByText(/Recommended\. Shows 5-hour/)).toBeAttached();

@@ -1,3 +1,4 @@
+import { isUsagePlan, usagePlanIds, usagePlans } from "./usage-plans.js";
 import { AgentMessageSchema, UploadedImageSchema } from "./agent-message.js";
 export { UploadedImageSchema } from "./agent-message.js";
 import {
@@ -3750,7 +3751,13 @@ export const ListProviderFeaturesRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
-export const UsageSourceTemplateSchema = z.enum(["sub2api", "codex", "openrouter", "vm2api"]);
+export const UsageSourceTemplateSchema = z.enum([
+  "sub2api",
+  "codex",
+  "openrouter",
+  "vm2api",
+  ...usagePlanIds,
+]);
 export const Vm2apiUsageModeSchema = z.enum(["quota", "upstream"]);
 export type Vm2apiUsageMode = z.infer<typeof Vm2apiUsageModeSchema>;
 export type UsageSourceTemplate = z.infer<typeof UsageSourceTemplateSchema>;
@@ -3762,6 +3769,17 @@ export function usageSourceEndpoint(
   vm2apiMode?: Vm2apiUsageMode,
 ): string | null {
   if (vm2apiMode !== undefined && template !== "vm2api") return null;
+  if (isUsagePlan(template)) {
+    const { endpoint } = usagePlans[template];
+    return baseUrl === endpoint || baseUrl === new URL(endpoint).origin ? endpoint : null;
+  }
+  return gatewayUsageEndpoint(template, baseUrl, vm2apiMode);
+}
+function gatewayUsageEndpoint(
+  template: "vm2api" | "codex" | "sub2api" | "openrouter",
+  baseUrl: string,
+  vm2apiMode?: Vm2apiUsageMode,
+): string | null {
   if (!/^https?:\/\//i.test(baseUrl) || /[?#\\\s]/.test(baseUrl)) return null;
   try {
     const url = new URL(baseUrl);
@@ -3809,6 +3827,7 @@ const ManageUsageSourcesActionSchema = z.discriminatedUnion("kind", [
     vm2apiMode: Vm2apiUsageModeSchema.optional(),
     baseUrl: z.string(),
     authorizedUrl: z.string(),
+    accessKeyId: z.string().optional(),
     apiKey: z.string(),
     allowPrivateFile: z.boolean().optional(),
   }),
@@ -4711,6 +4730,7 @@ export const ServerInfoStatusPayloadSchema = z
         usageSources: z.boolean().optional(),
         managedUsageSources: z.boolean().optional(),
         vm2apiUsage: z.boolean().optional(),
+        planUsageSources: z.boolean().optional(),
         usageConnectionLinks: z.boolean().optional(),
         separateManagedUsage: z.boolean().optional(),
         // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.
@@ -8073,7 +8093,7 @@ export const ProviderUsageBalanceSchema = z.object({
   used: z.number().nullable().optional(),
   remaining: z.number().nullable().optional(),
   limit: z.number().nullable().optional(),
-  unit: z.enum(["usd", "credits", "requests", "tokens"]),
+  unit: z.enum(["usd", "cny", "credits", "requests", "tokens"]),
   resetsAt: z.string().nullable().optional(),
   tone: ProviderUsageToneSchema.optional(),
 });

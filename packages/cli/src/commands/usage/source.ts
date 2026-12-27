@@ -9,6 +9,7 @@ import {
   type ManagedUsageSource,
   type UsageSourceTemplate,
 } from "@getpaseo/protocol/messages";
+import { isUsagePlan, usagePlans, usageCloudAction } from "@getpaseo/protocol/usage-plans";
 import { connectToDaemon } from "../../utils/client.js";
 import { addJsonAndDaemonHostOptions } from "../../utils/command-options.js";
 import {
@@ -47,28 +48,51 @@ const result = (sources: ManagedUsageSource[]): ListResult<ManagedUsageSource> =
   schema,
 });
 
-function addRequest(options: Options): ManageUsageSourcesAction {
-  if (!options.template || !options.baseUrl)
-    throw new Error("Add requires --template and --base-url.");
+function readCredentials(template: UsageSourceTemplate) {
+  const input = readFileSync(0, "utf8").trim();
+  const cloud = usageCloudAction(template);
+  const [accessKeyId, apiKey, extra] = cloud ? input.split(/\r?\n/) : [undefined, input];
+  if (
+    cloud &&
+    (!accessKeyId || !/^[A-Za-z0-9_-]{1,256}$/.test(accessKeyId) || !apiKey || extra !== undefined)
+  )
+    throw new Error("Pipe the access key ID and secret on separate lines.");
+  if (!apiKey || !/^[!-~]{1,8192}$/.test(apiKey))
+    throw new Error("Provide a single API key without spaces.");
+  return { accessKeyId, apiKey };
+}
+function addRequest(
+  options: Options,
+  features: { planUsageSources?: boolean; vm2apiUsage?: boolean },
+): ManageUsageSourcesAction {
+  if (!options.template) throw new Error("Add requires --template.");
+  if (isUsagePlan(options.template) && features.planUsageSources !== true)
+    throw new Error("Update the Paseo host to add plan usage sources.");
+  if (options.template === "vm2api" && features.vm2apiUsage !== true)
+    throw new Error("Update the Paseo host to add vm2api usage sources.");
+  const baseUrl =
+    options.baseUrl ??
+    (isUsagePlan(options.template) ? usagePlans[options.template].endpoint : undefined);
+  if (!baseUrl) throw new Error("Gateway templates require --base-url.");
   if (options.mode && options.template !== "vm2api")
     throw new Error("--mode is only available with --template vm2api.");
   const vm2apiMode = options.template === "vm2api" ? (options.mode ?? "quota") : undefined;
-  const endpoint = usageSourceEndpoint(options.template, options.baseUrl, vm2apiMode);
+  const endpoint = usageSourceEndpoint(options.template, baseUrl, vm2apiMode);
   if (!endpoint)
     throw new Error("Use HTTPS or loopback HTTP without credentials, query or fragment.");
   if (options.authorizeUrl !== endpoint)
     throw new Error(
-      `To allow sending this key now and on manual refresh, specify --authorize-url ${endpoint}`,
+      `To authorize this usage request now and on manual refresh, specify --authorize-url ${endpoint}`,
     );
   if (!options.keyStdin || process.stdin.isTTY)
     throw new Error("Pipe a key through stdin with --key-stdin.");
-  const apiKey = readFileSync(0, "utf8").trim();
-  if (!/^[!-~]{1,8192}$/.test(apiKey)) throw new Error("Provide a single API key without spaces.");
+  const { accessKeyId, apiKey } = readCredentials(options.template);
   return {
     kind: "add",
     template: options.template,
     vm2apiMode,
-    baseUrl: options.baseUrl,
+    baseUrl,
+    accessKeyId,
     authorizedUrl: endpoint,
     apiKey,
     label: options.label,
@@ -106,8 +130,6 @@ export async function runUsageSource(
       throw new Error("Use an updated host and an administrator account to manage usage sources.");
     if ((action === "link" || action === "unlink") && features.usageConnectionLinks !== true)
       throw new Error("Update the Paseo host to link usage sources to connections.");
-    if (options.template === "vm2api" && features.vm2apiUsage !== true)
-      throw new Error("Update the Paseo host to add vm2api usage sources.");
     let request: ManageUsageSourcesAction;
     if (action === "remove") {
       if (!id || !options.yes) throw new Error("Remove requires a source ID and --yes.");
@@ -117,7 +139,7 @@ export async function runUsageSource(
       const sourceId = action === "unlink" ? null : options.sourceId;
       if (sourceId === undefined || sourceId === "") throw new Error("Link requires a source ID.");
       request = { kind: "link", connectionId: options.connectionId, sourceId };
-    } else request = action === "list" ? { kind: "list" } : addRequest(options);
+    } else request = action === "list" ? { kind: "list" } : addRequest(options, features);
     const response = await client.manageUsageSources(request).catch((error) => {
       throw sourceError(error);
     });
@@ -147,8 +169,8 @@ export function addUsageSourceCommand(usage: Command): void {
           Vm2apiUsageModeSchema.options,
         ),
       )
-      .requiredOption("--base-url <url>", "Gateway base URL, including any path prefix")
-      .option("--key-stdin", "Read the bearer key from piped stdin")
+      .option("--base-url <url>", "Required for gateways. Plan templates use fixed endpoints.")
+      .option("--key-stdin", "Read the API key or cloud ID and secret (two lines) from stdin")
       .option(
         "--authorize-url <exact-endpoint>",
         "Allow this exact usage URL now and on manual refresh. Omit to preview.",

@@ -22,6 +22,7 @@ import type { UsageDisplay } from "./display";
 import {
   formatAgo,
   formatProviderUsageLabel,
+  formatPlanDetail,
   formatRetryLabel,
   formatUsageAccountName,
 } from "./format";
@@ -225,10 +226,10 @@ function UsageCardBody({
           {details.map((detail) => (
             <View key={detail.id} style={styles.detailRow}>
               <Text style={styles.detailLabel} numberOfLines={1}>
-                {detail.label}
+                {formatProviderUsageLabel(detail.id, detail.label, t)}
               </Text>
               <Text style={styles.detailValue} numberOfLines={1}>
-                {detail.value}
+                {formatPlanDetail(detail.id, detail.value, t)}
               </Text>
             </View>
           ))}

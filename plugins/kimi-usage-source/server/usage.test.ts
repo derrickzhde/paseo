@@ -533,6 +533,39 @@ it.each([401, 403])("reports an existing login rejected with HTTP %i", async (st
   }
 });
 
+it("parses Kimi usages.limit_5h and limit_7d ratios", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "kimi-ratio-"));
+  try {
+    const locator = join(directory, "auth.json");
+    writeFileSync(locator, JSON.stringify({ access_token: "fixture" }));
+    const report = await fetchUsage({ store: "file", locator }, async () =>
+      Response.json({
+        usages: {
+          limit_5h: { used_ratio: 0.08, reset_time: "2026-02-11T17:32:50Z" },
+          limit7d: { usedRatio: 0.19, resetTime: "2026-02-18T00:00:00Z" },
+        },
+      }),
+    );
+    expect(report).toMatchObject({
+      status: "available",
+      windows: [
+        {
+          id: "limit_5h",
+          usedPct: 8,
+          resetsAt: "2026-02-11T17:32:50Z",
+        },
+        {
+          id: "limit_7d",
+          usedPct: 19,
+          resetsAt: "2026-02-18T00:00:00Z",
+        },
+      ],
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("does not invent a weekly duration for unnamed top-level usage", async () => {
   const directory = mkdtempSync(join(tmpdir(), "kimi-period-"));
   try {

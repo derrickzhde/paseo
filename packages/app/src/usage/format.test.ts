@@ -6,6 +6,7 @@ import {
   formatAmount,
   formatPct,
   formatProviderUsageLabel,
+  formatPlanDetail,
   formatResetLabel,
   formatResetTime,
   formatRunsOutLabel,
@@ -28,6 +29,10 @@ describe("formatAmount", () => {
     expect(formatAmount(12345, "credits", "fr").replace(/\s/g, " ")).toBe("12 345");
   });
 
+  it("keeps yuan distinct from dollars on cards and in the sidebar", () => {
+    expect(formatAmount(12.34, "cny", "en")).toBe("CN¥12.34");
+    expect(formatShortAmount(12, "cny", "en")).toBe("CN¥12");
+  });
   it("formats dollars as the language writes currency", () => {
     expect(formatAmount(1234.5, "usd", "en")).toBe("$1,234.50");
     expect(formatAmount(1234.5, "usd", "fr").replace(/\s/g, " ")).toBe("1 234,50 $US");
@@ -103,6 +108,16 @@ describe("formatShortAmount", () => {
     expect(formatAmount(1_234, "tokens", "ar")).toBe("1.2\u00a0ألف");
   });
 
+  it("localizes plan fields and preserves unknown values and zone-less times", async () => {
+    await i18n.changeLanguage("zh-CN");
+    expect(formatPlanDetail("plan_status", "Running")).toBe("生效中");
+    expect(formatPlanDetail("plan_status", "used_up")).toBe("额度已用尽");
+    expect(formatPlanDetail("plan_status", "processing")).toBe("processing");
+    expect(formatPlanDetail("plan_expiry", "2027-03-15 10:30:00")).toBe("2027-03-15 10:30:00");
+    expect(formatPlanDetail("plan_expiry", "2027-03-15T10:30:00Z")).toContain("2027");
+    expect(formatProviderUsageLabel("plan_expiry", "Expires")).toBe("到期时间");
+    expect(formatProviderUsageLabel("CNY", "Balance · CNY")).toBe("余额 · CNY");
+  });
   it("localizes known provider-usage labels and preserves provider-specific labels", async () => {
     await i18n.changeLanguage("ko");
 

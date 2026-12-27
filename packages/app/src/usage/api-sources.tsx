@@ -3,6 +3,14 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
+import { SelectField, type SelectFieldOption } from "@/components/ui/select-field";
+import { openExternalUrl } from "@/utils/open-external-url";
+import {
+  isUsagePlan,
+  usagePlans,
+  usagePlanIds,
+  usageCloudAction,
+} from "@getpaseo/protocol/usage-plans";
 import { Alert } from "@/components/ui/alert";
 import { menuRowContentInset } from "@/components/ui/menu";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -14,11 +22,7 @@ import { MenuSettingsRows, SettingsRow } from "@/components/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
-import type {
-  ManagedUsageSource,
-  UsageSourceTemplate,
-  Vm2apiUsageMode,
-} from "@getpaseo/protocol/messages";
+import type { ManagedUsageSource, Vm2apiUsageMode } from "@getpaseo/protocol/messages";
 import {
   EMPTY_API_SOURCE_DRAFT,
   apiSourceEndpoint,
@@ -42,14 +46,24 @@ interface SourceFeedback {
   message: string;
 }
 
-const TEMPLATE_OPTIONS: SegmentedControlOption<UsageSourceTemplate>[] = [
-  { value: "sub2api", label: "Sub2API" },
-  { value: "codex", label: "Codex" },
-  { value: "openrouter", label: "OpenRouter" },
-];
-const VM2API_TEMPLATES: SegmentedControlOption<UsageSourceTemplate>[] = [
-  ...TEMPLATE_OPTIONS,
-  { value: "vm2api", label: "vm2api", testID: "usage-api-source-vm2api" },
+type Template = ApiSourceDraft["template"];
+const TEMPLATE_OPTIONS: SelectFieldOption<Template>[] = [
+  { id: "sub2api", value: "sub2api", label: "Sub2API" },
+  { id: "codex", value: "codex", label: "Codex" },
+  { id: "openrouter", value: "openrouter", label: "OpenRouter" },
+  { id: "vm2api", value: "vm2api", label: "vm2api", testID: "usage-api-source-vm2api" },
+  ...usagePlanIds.map((id) => ({
+    id,
+    value: id,
+    label: usagePlans[id].label,
+    testID: "usage-api-source-" + id,
+  })),
+  {
+    id: "baidu",
+    value: "baidu",
+    label: "Baidu · 百度千帆 Token Plan",
+    testID: "usage-api-source-baidu",
+  },
 ];
 const PLAIN_INPUT: Partial<FormTextInputProps> = { autoCapitalize: "none", autoCorrect: false };
 const URL_INPUT: Partial<FormTextInputProps> = { ...PLAIN_INPUT, keyboardType: "url" };
@@ -76,6 +90,7 @@ const ERROR_KEY = {
   generic: "providerUsage.apiSourcesError",
 } as const satisfies Record<ApiSourceErrorCode, string>;
 const FIELD_ERROR_KEY = {
+  accessKeyId: "providerUsage.apiSourcesErrorId",
   label: "providerUsage.apiSourcesErrorLabel",
   baseUrl: "providerUsage.apiSourcesErrorBaseUrl",
   apiKey: "providerUsage.apiSourcesErrorKey",
@@ -158,8 +173,6 @@ export function ApiSourcesPage({ serverId, addOnly }: { serverId: string; addOnl
     setDraft((current) => updateApiSourceDraft(current, patch));
   }, []);
   const changeLabel = useCallback((label: string) => change({ label }), [change]);
-  const changeBaseUrl = useCallback((baseUrl: string) => change({ baseUrl }), [change]);
-  const changeKey = useCallback((apiKey: string) => change({ apiKey }), [change]);
   const toggleAuthorized = useCallback(
     () => setDraft((current) => ({ ...current, authorized: !current.authorized })),
     [],
@@ -178,12 +191,15 @@ export function ApiSourcesPage({ serverId, addOnly }: { serverId: string; addOnl
 
   const save = useCallback(async () => {
     setAttempted(true);
-    if (!client || !endpoint || busy || Object.keys(errors).length > 0) return;
+    const template = draft.template;
+    if (!client || !endpoint || template === "baidu" || busy || Object.keys(errors).length > 0)
+      return;
     await run(
       () =>
         client.manageUsageSources({
           kind: "add",
-          template: draft.template,
+          template,
+          accessKeyId: draft.accessKeyId?.trim(),
           vm2apiMode: draft.vm2apiMode,
           label: draft.label.trim() || undefined,
           baseUrl: draft.baseUrl.trim(),
@@ -239,13 +255,11 @@ export function ApiSourcesPage({ serverId, addOnly }: { serverId: string; addOnl
     [applyList, client, failGeneric, queryClient, run, serverId, t],
   );
 
-  const fieldError = (field: ApiSourceField) =>
-    attempted && errors[field] ? t(FIELD_ERROR_KEY[field]) : null;
+  const fieldError = useCallback(
+    (field: ApiSourceField) => (attempted && errors[field] ? t(FIELD_ERROR_KEY[field]) : null),
+    [attempted, errors, t],
+  );
   const labelError = fieldError("label");
-  const baseUrlError =
-    draft.baseUrl && !endpoint ? t(FIELD_ERROR_KEY.baseUrl) : fieldError("baseUrl");
-  const keyError = fieldError("apiKey");
-  const authorizationError = fieldError("authorization");
   const privateFileError = fieldError("privateFile");
   const formWidth = compact ? undefined : styles.desktopForm;
   const canSave =
@@ -279,20 +293,111 @@ export function ApiSourcesPage({ serverId, addOnly }: { serverId: string; addOnl
       <View key={formKey} style={[styles.form, formWidth]} testID="usage-api-source-form">
         <SourceTemplateFields
           serverId={serverId}
+          disabled={busy}
           template={draft.template}
           mode={draft.vm2apiMode}
           change={change}
         />
-        <Field label={t("providerUsage.apiSourcesLabel")} error={labelError}>
-          <FormTextInput
-            editable={!busy}
-            initialValue={draft.label}
-            onChangeText={changeLabel}
-            accessibilityLabel={t("providerUsage.apiSourcesLabel")}
-            invalid={labelError !== null}
-            testID="usage-api-source-label"
-          />
-        </Field>
+        {draft.template === "baidu" ? (
+          <Button variant="outline" testID="usage-baidu-console" onPress={openBaiduPlan}>
+            {t("providerUsage.apiSourcesConsole")}
+          </Button>
+        ) : (
+          <>
+            <Field label={t("providerUsage.apiSourcesLabel")} error={labelError}>
+              <FormTextInput
+                editable={!busy}
+                initialValue={draft.label}
+                onChangeText={changeLabel}
+                accessibilityLabel={t("providerUsage.apiSourcesLabel")}
+                invalid={labelError !== null}
+                testID="usage-api-source-label"
+              />
+            </Field>
+            <UsageCredentials
+              draft={draft}
+              endpoint={endpoint}
+              busy={busy}
+              change={change}
+              fieldError={fieldError}
+              toggleAuthorized={toggleAuthorized}
+            />
+            {storage === "private-file" ? (
+              <>
+                <Alert
+                  variant="warning"
+                  description={t("providerUsage.apiSourcesPrivateFileNotice")}
+                />
+                <CheckboxRow
+                  checked={draft.allowPrivateFile}
+                  disabled={busy}
+                  onToggle={togglePrivateFile}
+                  accessibilityLabel={t("providerUsage.apiSourcesPlaintext")}
+                  style={styles.checkRow}
+                  testID="usage-api-source-private-file"
+                >
+                  <Text style={styles.consent}>{t("providerUsage.apiSourcesPlaintext")}</Text>
+                </CheckboxRow>
+                {privateFileError ? <Alert variant="error" description={privateFileError} /> : null}
+              </>
+            ) : null}
+            <View style={styles.actions}>
+              <Button
+                variant="default"
+                loading={busy}
+                disabled={!canSave}
+                onPress={save}
+                testID="usage-api-source-save"
+              >
+                {t("common.actions.save")}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onPress={clear}
+                testID="usage-api-source-cancel"
+              >
+                {t("common.actions.cancel")}
+              </Button>
+            </View>
+          </>
+        )}
+      </View>
+    </MenuSettingsRows>
+  );
+}
+
+function UsageCredentials({
+  draft,
+  endpoint,
+  busy,
+  change,
+  fieldError,
+  toggleAuthorized,
+}: {
+  draft: ApiSourceDraft;
+  endpoint: string | null;
+  busy: boolean;
+  change: (patch: Partial<ApiSourceDraft>) => void;
+  fieldError: (field: ApiSourceField) => string | null;
+  toggleAuthorized: () => void;
+}) {
+  const { t } = useTranslation();
+  const cloudAction = usageCloudAction(draft.template);
+  const consent = cloudAction
+    ? t("providerUsage.apiSourcesSign", { endpoint, action: cloudAction })
+    : t("providerUsage.apiSourcesAuthorize", { endpoint });
+  const keyLabel = cloudAction ? "AccessKey Secret" : t("providerUsage.apiSourcesKey");
+  const changeBaseUrl = useCallback((baseUrl: string) => change({ baseUrl }), [change]);
+  const changeId = useCallback((accessKeyId: string) => change({ accessKeyId }), [change]);
+  const changeKey = useCallback((apiKey: string) => change({ apiKey }), [change]);
+  const baseUrlError =
+    draft.baseUrl && !endpoint ? t(FIELD_ERROR_KEY.baseUrl) : fieldError("baseUrl");
+  const keyError = fieldError("apiKey");
+  const authorizationError = fieldError("authorization");
+  return (
+    <>
+      {!isUsagePlan(draft.template) ? (
         <Field
           label={t("providerUsage.apiSourcesBaseUrl")}
           hint={endpoint ? t("providerUsage.apiSourcesEndpoint", { endpoint }) : undefined}
@@ -308,87 +413,86 @@ export function ApiSourcesPage({ serverId, addOnly }: { serverId: string; addOnl
             testID="usage-api-source-base-url"
           />
         </Field>
-        <Field label={t("providerUsage.apiSourcesKey")} error={keyError}>
+      ) : null}
+      {cloudAction ? (
+        <Field label="AccessKey ID" error={fieldError("accessKeyId")}>
           <FormTextInput
             {...KEY_INPUT}
+            key={draft.template}
             editable={!busy}
-            initialValue={draft.apiKey}
-            onChangeText={changeKey}
-            accessibilityLabel={t("providerUsage.apiSourcesKey")}
-            invalid={keyError !== null}
-            testID="usage-api-source-key"
+            initialValue={draft.accessKeyId ?? ""}
+            onChangeText={changeId}
+            accessibilityLabel="AccessKey ID"
+            invalid={!!fieldError("accessKeyId")}
+            testID="usage-api-source-id"
           />
         </Field>
-        {endpoint ? (
-          <>
-            <CheckboxRow
-              checked={draft.authorized}
-              disabled={busy}
-              onToggle={toggleAuthorized}
-              accessibilityLabel={t("providerUsage.apiSourcesAuthorize", { endpoint })}
-              style={styles.checkRow}
-              testID="usage-api-source-authorize"
-            >
-              <Text style={styles.consent}>
-                {t("providerUsage.apiSourcesAuthorize", { endpoint })}
-              </Text>
-            </CheckboxRow>
-            {authorizationError ? <Alert variant="error" description={authorizationError} /> : null}
-          </>
-        ) : null}
-        {storage === "private-file" ? (
-          <>
-            <Alert variant="warning" description={t("providerUsage.apiSourcesPrivateFileNotice")} />
-            <CheckboxRow
-              checked={draft.allowPrivateFile}
-              disabled={busy}
-              onToggle={togglePrivateFile}
-              accessibilityLabel={t("providerUsage.apiSourcesPlaintext")}
-              style={styles.checkRow}
-              testID="usage-api-source-private-file"
-            >
-              <Text style={styles.consent}>{t("providerUsage.apiSourcesPlaintext")}</Text>
-            </CheckboxRow>
-            {privateFileError ? <Alert variant="error" description={privateFileError} /> : null}
-          </>
-        ) : null}
-        <View style={styles.actions}>
-          <Button
-            variant="default"
-            loading={busy}
-            disabled={!canSave}
-            onPress={save}
-            testID="usage-api-source-save"
-          >
-            {t("common.actions.save")}
-          </Button>
-          <Button
-            variant="outline"
+      ) : null}
+      <Field label={keyLabel} error={keyError}>
+        <FormTextInput
+          key={isUsagePlan(draft.template) ? draft.template : "gateway"}
+          {...KEY_INPUT}
+          editable={!busy}
+          initialValue={draft.apiKey}
+          onChangeText={changeKey}
+          accessibilityLabel={keyLabel}
+          invalid={keyError !== null}
+          testID="usage-api-source-key"
+        />
+      </Field>
+      {endpoint ? (
+        <>
+          <CheckboxRow
+            checked={draft.authorized}
             disabled={busy}
-            onPress={clear}
-            testID="usage-api-source-cancel"
+            onToggle={toggleAuthorized}
+            accessibilityLabel={consent}
+            style={styles.checkRow}
+            testID="usage-api-source-authorize"
           >
-            {t("common.actions.cancel")}
-          </Button>
-        </View>
-      </View>
-    </MenuSettingsRows>
+            <Text style={styles.consent}>{consent}</Text>
+          </CheckboxRow>
+          {authorizationError ? <Alert variant="error" description={authorizationError} /> : null}
+        </>
+      ) : null}
+    </>
   );
 }
 
+function templateHint(template: Template) {
+  if (template === "baidu") return "providerUsage.apiSourcesBaidu";
+  if (!isUsagePlan(template)) return TEMPLATE_HINT[template];
+  if (usageCloudAction(template)) return "providerUsage.apiSourcesCloud";
+  if (template === "deepseek") return "providerUsage.apiSourcesBalance";
+  return "providerUsage.apiSourcesPlan";
+}
+
+function openBaiduPlan() {
+  void openExternalUrl("https://console.bce.baidu.com/qianfan/resource/token-plan");
+}
 function SourceTemplateFields({
+  disabled,
   serverId,
   template,
   mode,
   change,
 }: {
   serverId: string;
-  template: UsageSourceTemplate;
+  disabled: boolean;
+  template: Template;
   mode?: Vm2apiUsageMode;
   change: (patch: Partial<ApiSourceDraft>) => void;
 }) {
   const { t } = useTranslation();
   const supportsVm2api = useHostFeature(serverId, "vm2apiUsage");
+  const supportsPlans = useHostFeature(serverId, "planUsageSources");
+  const templates = useMemo(
+    () =>
+      TEMPLATE_OPTIONS.filter(({ value }) =>
+        value === "vm2api" ? supportsVm2api : !isUsagePlan(value) || supportsPlans,
+      ),
+    [supportsPlans, supportsVm2api],
+  );
   const modeOptions = useMemo<SegmentedControlOption<Vm2apiUsageMode>[]>(
     () => [
       {
@@ -405,23 +509,26 @@ function SourceTemplateFields({
     [t],
   );
   const changeTemplate = useCallback(
-    (nextTemplate: UsageSourceTemplate) => change({ template: nextTemplate }),
+    (nextTemplate: Template) => change({ template: nextTemplate }),
     [change],
   );
   const changeMode = useCallback((vm2apiMode: Vm2apiUsageMode) => change({ vm2apiMode }), [change]);
   return (
     <>
-      <Field label={t("providerUsage.apiSourcesTemplate")} hint={t(TEMPLATE_HINT[template])}>
-        <SegmentedControl
-          options={supportsVm2api ? VM2API_TEMPLATES : TEMPLATE_OPTIONS}
-          size="sm"
-          touchLine
-          value={template}
-          onValueChange={changeTemplate}
-          fill
-          testID="usage-api-source-template"
-        />
-      </Field>
+      <SelectField<Template>
+        label={t("providerUsage.apiSourcesTemplate")}
+        options={templates}
+        selectedDisplay={templates.find((option) => option.value === template) ?? null}
+        value={template}
+        searchable
+        searchPlaceholder={t("common.placeholders.search")}
+        emptyText={t("common.empty.noResults")}
+        placeholder={t("providerUsage.apiSourcesTemplate")}
+        onChange={changeTemplate}
+        disabled={disabled}
+        hint={t(templateHint(template))}
+        triggerTestID="usage-api-source-template"
+      />
       {template === "vm2api" ? (
         <Field
           label={t("providerUsage.apiSourcesMode")}
@@ -460,7 +567,8 @@ function ApiSourceRow({
     source.vm2apiMode === "upstream"
       ? t("providerUsage.apiSourcesUpstream")
       : t("providerUsage.apiSourcesQuota");
-  const template = source.template === "vm2api" ? `vm2api · ${mode}` : source.template;
+  const name = isUsagePlan(source.template) ? usagePlans[source.template].label : source.template;
+  const template = source.template === "vm2api" ? `vm2api · ${mode}` : name;
   return (
     <SettingsRow
       label={source.label}
@@ -487,6 +595,12 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
     paddingVertical: theme.spacing[2],
   },
-  consent: { flex: 1, color: theme.colors.foreground, fontSize: theme.fontSize.sm },
+  consent: {
+    flex: 1,
+    minWidth: 0,
+    overflowWrap: "anywhere",
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+  },
   actions: { flexDirection: "row", gap: theme.spacing[2] },
 }));

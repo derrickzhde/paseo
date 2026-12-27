@@ -313,6 +313,91 @@ test("managed API usage accounts are authorized, private, manual and persistent 
   }
 }, 60000);
 
+test("fixed plan sources validate a response before saving and refresh only on request", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-plan-usage-"));
+  const master = path.join(root, "master");
+  await writeFile(master, Buffer.alloc(32, 7), { mode: 0o600 });
+  vi.stubEnv("PASEO_PROVIDER_KEY_FILE", master);
+  const daemon = await createTestPaseoDaemon({
+    paseoHomeRoot: root,
+    pluginsEnabled: false,
+    mcpEnabled: false,
+    builtinPlugins: new BuiltinPluginLoader(fixtureRoot, []),
+  });
+  const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+  const apiKey = "fixture-secret",
+    accessKeyId = "fixture-id";
+  const endpoint = "https://tokenhub.tencentcloudapi.com/";
+  const add = {
+    kind: "add",
+    template: "tencent",
+    baseUrl: endpoint,
+    authorizedUrl: endpoint,
+    apiKey,
+    accessKeyId,
+  } as const;
+  const http = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ Response: { PackageStatus: "active", TotalCredits: "20", TotalUsed: "4" } }),
+    );
+  try {
+    await client.connect();
+    await expect(client.manageUsageSources({ ...add, accessKeyId: undefined })).rejects.toThrow(
+      "invalid",
+    );
+    await expect(
+      client.manageUsageSources({ ...add, authorizedUrl: "https://other.example/" }),
+    ).rejects.toThrow("authorization");
+    expect(http).not.toHaveBeenCalled();
+    http.mockResolvedValueOnce(Response.json({ Response: { Error: { Message: apiKey } } }));
+    await expect(client.manageUsageSources(add)).rejects.toThrow("unsupported");
+    expect((await client.manageUsageSources({ kind: "list" })).sources).toHaveLength(0);
+    const result = await client.manageUsageSources(add);
+    expect(http).toHaveBeenLastCalledWith(
+      endpoint,
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        body: '{"ProductType":"personal"}',
+      }),
+    );
+    const { reports } = await client.listUsageReports();
+    expect(reports).toMatchObject([
+      { report: { status: "available", balances: [{ remaining: 16 }] } },
+    ]);
+    for (const secret of [apiKey, accessKeyId]) {
+      expect(JSON.stringify([result, reports])).not.toContain(secret);
+    }
+    expect(http).toHaveBeenCalledTimes(2);
+    await client.listUsageReports({ forceRefresh: true, reportIds: [reports[0]!.id] });
+    expect(http).toHaveBeenCalledTimes(3);
+    http.mockResolvedValueOnce(
+      Response.json({ balance_infos: [{ currency: "CNY", total_balance: "6.28" }] }),
+    );
+    const deepseek = "https://api.deepseek.com/user/balance";
+    await client.manageUsageSources({
+      kind: "add",
+      template: "deepseek",
+      baseUrl: deepseek,
+      authorizedUrl: deepseek,
+      apiKey: "fixture-balance",
+    });
+    expect((await client.listUsageReports()).reports).toContainEqual(
+      expect.objectContaining({
+        report: expect.objectContaining({
+          balances: [expect.objectContaining({ unit: "cny", remaining: 6.28 })],
+        }),
+      }),
+    );
+  } finally {
+    http.mockRestore();
+    await client.close();
+    await daemon.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60000);
+
 test("vm2api modes require separate consent and refresh only their own URL after restart", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "paseo-vm2api-"));
   const master = path.join(root, "master");
@@ -375,6 +460,10 @@ test("vm2api modes require separate consent and refresh only their own URL after
   let { daemon, client } = await start();
   try {
     expect(client.getLastServerInfoMessage()?.features?.vm2apiUsage).toBe(true);
+    expect(client.getLastServerInfoMessage()?.features?.planUsageSources).toBe(true);
+    await expect(
+      client.manageUsageSources({ ...add, template: "glm", authorizedUrl: baseUrl }),
+    ).rejects.toThrow("invalid");
     expect(client.getLastServerInfoMessage()?.features?.usageConnectionLinks).toBe(true);
     await expect(client.manageUsageSources({ ...add, vm2apiMode: "upstream" })).rejects.toThrow(
       "authorization",

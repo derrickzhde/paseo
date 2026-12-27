@@ -2600,6 +2600,7 @@ export class VoiceAssistantWebSocketServer {
     return {
       managedUsageSources: manager && usageSources,
       vm2apiUsage: manager && usageSources,
+      planUsageSources: manager && usageSources,
       separateManagedUsage: true,
       usageConnectionLinks: usageSources && connections,
       // COMPAT(agentSessionMetrics): added in fork v0.13.2, remove gate after 2027-04-27.

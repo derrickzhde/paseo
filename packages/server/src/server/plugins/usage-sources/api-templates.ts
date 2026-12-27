@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isUsagePlan } from "@getpaseo/protocol/usage-plans";
+import { parsePlanReport } from "./plan-report.js";
 import {
   balanceToneFromRemaining,
   toneFromUsedPct,
@@ -242,6 +244,7 @@ export function parseUsageResponse(
   body: unknown,
   vm2apiMode?: Vm2apiUsageMode,
 ): UsageReport {
+  if (isUsagePlan(template)) return parsePlanReport(template, body);
   switch (template) {
     case "vm2api":
       return vm2apiMode === "upstream" ? vm2apiUpstreamReport(body) : vm2apiQuotaReport(body);

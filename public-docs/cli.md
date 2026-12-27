@@ -182,11 +182,18 @@ paseo schedule create --every 30m --provider codex --cwd ~/dev/my-app "Check CI 
 
 ### Add a usage API account
 
-As a host administrator, open **Usage → Settings** and turn on **Check usage**. Choose **Sources → Add API source**, pick a template and enter a base URL and bearer key. Check the exact destination before authorizing the first request and manual refreshes. Each URL and key pair gets its own card on that host. Choose an account label other devices can see.
+As a host administrator, open **Usage → Settings** and turn on **Check usage**. Choose **Sources → Add API source**, search for a provider and choose its region or plan. Gateway templates also require a base URL. Check the exact destination before authorizing the first request and manual refreshes. Each saved source gets its own card on that host. Choose an account label other devices can see.
 
 Under **Usage → Settings → Connection links**, choose one saved usage source for each managed API connection. Several connections can share a source. Paseo keeps the usage key separate from the agent key. Linking makes no gateway request.
 
 For a managed agent, the context details, sidebar and Usage panel on the same host follow its active connection. A queued switch takes effect when the agent changes connections. An unlinked connection shows its ID and a message. With no chat selected, administrators see the host overview, including unlinked sources, and can manage them under **Usage → Settings → API sources**. Direct-login chats keep their own reports and refreshes. Use `paseo usage ls` for the full list.
+
+For the following templates, omit `--base-url`. Run `paseo usage source add --template glm` with your chosen template to preview the fixed URL. Then pass that exact URL with `--authorize-url` and pipe credentials through `--key-stdin`. Each account uses one destination. Paseo never retries a key in another region.
+
+- Use the plan key for `glm` (智谱), `zai`, `minimax` (China), `minimax-global`, `kimi` (China), `kimi-global` or `mimo` (Xiaomi personal plan). For Z.ai subscription status and validity, authorize `zai-subscription` separately from the quota report. A quota reset does not indicate subscription expiry.
+- Use a DeepSeek API key with `deepseek` for the wallet balance in CNY or USD.
+- Use a dedicated cloud access key restricted to the indicated read operation. Pipe the ID and secret on separate lines. Tencent `tencent` and `tencent-hy` use `DescribeTokenPlanPersonalPackage` in Guangzhou. Volcengine `volcengine` and `volcengine-agent` use `GetPersonalPlan` in Beijing. Alibaba Model Studio `bailian` uses `GetSubscriptionStats` in Beijing for subscription dates and credits by seat type. The host signs the request locally.
+- For Baidu Qianfan, choose **Baidu** in the app to open the plan console. This shortcut saves no account and reads no browser session.
 
 | Template                 | Example base URL                      | GET route                 | Reported values                                                                                                                                                                            |
 | ------------------------ | ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -198,7 +205,7 @@ For a managed agent, the context details, sidebar and Usage panel on the same ho
 
 Use a vm2api protocol key. Choose `--template vm2api` for key quota or `--template vm2api --mode upstream` for the upstream subscription. To see both, add the key twice with separate labels and authorize each URL. Each refresh calls only that card’s URL. Paseo does not access the vm2api management panel.
 
-The CLI preserves path prefixes. Omit `--authorize-url` to see the destination in the validation message before providing a key. Use HTTPS except on loopback. Redirects, embedded credentials, query strings and fragments are rejected.
+For gateways, the CLI preserves path prefixes. Omit `--authorize-url` to see the destination in the validation message before providing a key. Use HTTPS except on loopback. Paseo refuses redirects and rejects embedded credentials, query strings and fragments in gateway URLs.
 
 ```bash
 paseo usage source add --template sub2api --base-url https://gateway.example/v1 \

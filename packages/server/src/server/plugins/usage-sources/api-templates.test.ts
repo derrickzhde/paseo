@@ -1,3 +1,5 @@
+import { usagePlans, usagePlanIds } from "@getpaseo/protocol/usage-plans";
+import { usageRequest } from "./plan-request.js";
 import { describe, it, expect } from "vitest";
 import { usageSourceEndpoint } from "@getpaseo/protocol/messages";
 import { parseUsageResponse } from "./api-templates.js";
@@ -204,5 +206,165 @@ describe("API usage templates", () => {
     });
     for (const template of ["openrouter", "codex", "sub2api"] as const)
       expect(() => parseUsageResponse(template, { data: { balance: 20 } })).toThrow();
+  });
+});
+
+describe("plan usage sources", () => {
+  it.each(usagePlanIds)("pins %s to its own usage API", (template) => {
+    const { endpoint } = usagePlans[template];
+    expect(usageSourceEndpoint(template, endpoint)).toBe(endpoint);
+    expect(usageSourceEndpoint(template, new URL(endpoint).origin)).toBe(endpoint);
+    for (const url of [
+      "https://other.example",
+      endpoint + "/somewhere",
+      endpoint + "#fragment",
+      endpoint.replace("https", "http"),
+    ])
+      expect(usageSourceEndpoint(template, url)).toBeNull();
+  });
+
+  it("uses the plan key directly only for the GLM monitor", () => {
+    for (const template of [
+      "glm",
+      "zai",
+      "zai-subscription",
+      "kimi",
+      "minimax",
+      "mimo",
+      "deepseek",
+    ] as const) {
+      const request = usageRequest({
+        template,
+        endpoint: usagePlans[template].endpoint,
+        apiKey: "test-key",
+      });
+      expect(request.headers.Authorization).toBe(
+        template === "glm" || template === "zai" ? "test-key" : "Bearer test-key",
+      );
+    }
+  });
+  it.each([
+    [
+      "tencent",
+      '{"ProductType":"personal"}',
+      "db984ed9c473b7ed93c7955d725cdc93792bbd9acde677a0089c9765112a0666",
+    ],
+    [
+      "volcengine-agent",
+      '{"Plan":"AgentPlan"}',
+      "8381e6eda757552d80b88521f4f3ee531ecfac9b854ba31a03133433abbcd0fc",
+    ],
+    ["bailian", undefined, "1a6c330f270ebfa5c0e87a57f1cf5ca3bf28bfc6c9b3815f0f02ce2f22ac9e7c"],
+  ] as const)("signs the fixed %s read without sending the secret", (template, body, signature) => {
+    const request = usageRequest(
+      {
+        template,
+        endpoint: usagePlans[template].endpoint,
+        accessKeyId: "fixture-id",
+        apiKey: "fixture-secret",
+      },
+      new Date("2026-01-01T00:00:00Z"),
+      "fixed",
+    );
+    expect(request).toMatchObject({ method: body ? "POST" : "GET", body });
+    expect(request.headers.Authorization).toContain("Signature=" + signature);
+    expect(JSON.stringify(request)).not.toContain("fixture-secret");
+  });
+  it("keeps GLM percentages in used units with stable windows, ignoring other scopes", () => {
+    expect(
+      parseUsageResponse("glm", {
+        code: 200,
+        data: {
+          level: "pro",
+          limits: [
+            { type: "TOKENS_LIMIT", unit: 6, percentage: 0 },
+            {
+              type: "TOKENS_LIMIT",
+              unit: 3,
+              number: 5,
+              percentage: 63,
+              nextResetTime: 1767225600000,
+            },
+            { type: "TIME_LIMIT", unit: 5, number: 1, percentage: 100 },
+            { type: "TOKENS_LIMIT", unit: 3, number: 4, percentage: 15 },
+          ],
+        },
+      }),
+    ).toMatchObject({
+      planLabel: "pro",
+      windows: [
+        { id: "weekly", remainingPct: 100 },
+        { id: "five_hour", remainingPct: 37, resetsAt: "2026-01-01T00:00:00.000Z" },
+        { id: "mcp_monthly", remainingPct: 0 },
+      ],
+    });
+    expect(
+      parseUsageResponse("zai-subscription", {
+        data: [{ status: "EXPIRED" }, { productName: "GLM Coding Max", status: "VALID" }],
+      }),
+    ).toMatchObject({ planLabel: "GLM Coding Max", details: [{ value: "VALID" }] });
+  });
+  it("distinguishes quota, plan expiry and cash balances", () => {
+    const expiry = "2026-01-01T00:00:00Z";
+    expect(
+      parseUsageResponse("mimo", {
+        object: "token_plan",
+        plan_code: "pro",
+        period: { end_at: "2026-01-01 00:00:00" },
+        quota: { total_credits: 100, used_credits: 14, remaining_credits: 86 },
+      }),
+    ).toMatchObject({
+      planLabel: "pro",
+      balances: [{ unit: "credits", remaining: 86, resetsAt: expiry }],
+    });
+    expect(
+      parseUsageResponse("tencent-hy", {
+        Response: {
+          PackageStatus: "used_up",
+          TotalCredits: "5",
+          TotalUsed: "5",
+          ExpireTime: expiry,
+        },
+      }),
+    ).toMatchObject({
+      details: [{ value: "used_up" }, { value: expiry }],
+      balances: [{ remaining: 0 }],
+    });
+    expect(
+      parseUsageResponse("volcengine", {
+        Result: { PlanType: "Pro", Status: "Expired", EndTime: expiry },
+      }),
+    ).toMatchObject({ planLabel: "Pro", details: [{ value: "Expired" }, { value: expiry }] });
+    expect(
+      parseUsageResponse("bailian", {
+        Success: true,
+        Data: {
+          SubscriptionEndTime: 1767225600000,
+          Items: [{ SeatType: "max", SeatCredits: 100, SeatRemainingCredits: 55 }],
+        },
+      }),
+    ).toMatchObject({ balances: [{ id: "max", used: 45, remaining: 55 }] });
+    expect(
+      parseUsageResponse("deepseek", {
+        balance_infos: [
+          { currency: "CNY", total_balance: "9.35" },
+          { currency: "USD", total_balance: "0" },
+        ],
+      }),
+    ).toMatchObject({
+      windows: [],
+      balances: [
+        { unit: "cny", remaining: 9.35 },
+        { unit: "usd", remaining: 0 },
+      ],
+    });
+    expect(parseUsageResponse("kimi", { usages: { limit_5h: { usedRatio: 0.4 } } })).toMatchObject({
+      windows: [{ remainingPct: 60 }],
+    });
+    expect(
+      parseUsageResponse("minimax", { model_remains: [{ current_weekly_used_percent: "19%" }] }),
+    ).toMatchObject({ windows: [{ remainingPct: 81 }] });
+    for (const template of usagePlanIds)
+      expect(() => parseUsageResponse(template, { error: "unknown" })).toThrow();
   });
 });

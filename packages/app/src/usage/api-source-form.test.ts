@@ -17,6 +17,27 @@ const draft: ApiSourceDraft = {
 };
 
 describe("API source form", () => {
+  it("clears keys and both consents across plans and regions", () => {
+    const cn = updateApiSourceDraft(draft, { template: "minimax" });
+    expect(apiSourceEndpoint(cn)).toBe(
+      "https://api.minimax.cn/backend/account/token_plan/remains_percent",
+    );
+    const global = updateApiSourceDraft(
+      { ...cn, apiKey: "previous-key", authorized: true, allowPrivateFile: true },
+      { template: "minimax-global" },
+    );
+    expect(global).toMatchObject({ apiKey: "", authorized: false, allowPrivateFile: false });
+    expect(apiSourceEndpoint(global)).toBe(
+      "https://api.minimax.io/backend/account/token_plan/remains_percent",
+    );
+    expect(apiSourceEndpoint({ ...global, baseUrl: "https://example.com" })).toBeNull();
+    const cloud = updateApiSourceDraft(global, { template: "tencent" });
+    expect(validateApiSourceDraft(cloud).accessKeyId).toBe("accessKeyId");
+    expect(
+      updateApiSourceDraft({ ...cloud, authorized: true }, { accessKeyId: "changed" }).authorized,
+    ).toBe(false);
+    expect(apiSourceEndpoint(updateApiSourceDraft(cloud, { template: "baidu" }))).toBeNull();
+  });
   it("previews the protocol endpoint and requires explicit authorization", () => {
     expect(apiSourceEndpoint(draft)).toBe("https://usage.example/v1/usage");
     expect(validateApiSourceDraft({ ...draft, authorized: false })).toEqual({

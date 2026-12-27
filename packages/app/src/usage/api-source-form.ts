@@ -4,10 +4,13 @@ import {
   type Vm2apiUsageMode,
 } from "@getpaseo/protocol/messages";
 
+import { isUsagePlan, usageCloudAction, usagePlans } from "@getpaseo/protocol/usage-plans";
+
 export type ApiSourceStorage = "keyring" | "external" | "private-file";
 
 export interface ApiSourceDraft {
-  template: UsageSourceTemplate;
+  template: UsageSourceTemplate | "baidu";
+  accessKeyId?: string;
   vm2apiMode?: Vm2apiUsageMode;
   label: string;
   baseUrl: string;
@@ -16,7 +19,13 @@ export interface ApiSourceDraft {
   allowPrivateFile: boolean;
 }
 
-export type ApiSourceField = "label" | "baseUrl" | "apiKey" | "authorization" | "privateFile";
+export type ApiSourceField =
+  | "accessKeyId"
+  | "label"
+  | "baseUrl"
+  | "apiKey"
+  | "authorization"
+  | "privateFile";
 
 export type ApiSourceErrorCode =
   | "unsupported"
@@ -37,6 +46,7 @@ export const EMPTY_API_SOURCE_DRAFT: ApiSourceDraft = {
 };
 
 export function apiSourceEndpoint(draft: ApiSourceDraft): string | null {
+  if (draft.template === "baidu") return null;
   return usageSourceEndpoint(draft.template, draft.baseUrl.trim(), draft.vm2apiMode);
 }
 
@@ -46,11 +56,18 @@ export function updateApiSourceDraft(
   patch: Partial<ApiSourceDraft>,
 ): ApiSourceDraft {
   const next = { ...draft, ...patch };
-  if (next.template !== draft.template)
+  if (next.template !== draft.template) {
     next.vm2apiMode = next.template === "vm2api" ? "quota" : undefined;
+    if (isUsagePlan(next.template) || isUsagePlan(draft.template) || next.template === "baidu") {
+      next.baseUrl = isUsagePlan(next.template) ? usagePlans[next.template].endpoint : "";
+      next.apiKey = "";
+      next.accessKeyId = undefined;
+    }
+  }
   const retarget =
     next.template !== draft.template ||
     next.vm2apiMode !== draft.vm2apiMode ||
+    next.accessKeyId !== draft.accessKeyId ||
     next.apiKey !== draft.apiKey ||
     apiSourceEndpoint(next) !== apiSourceEndpoint(draft);
   return retarget ? { ...next, authorized: false, allowPrivateFile: false } : next;
@@ -63,6 +80,11 @@ export function validateApiSourceDraft(
   const errors: Partial<Record<ApiSourceField, string>> = {};
   const endpoint = apiSourceEndpoint(draft);
   if (draft.label.trim().length > 100) errors.label = "label";
+  if (
+    usageCloudAction(draft.template) &&
+    !/^[A-Za-z0-9_-]{1,256}$/.test(draft.accessKeyId?.trim() ?? "")
+  )
+    errors.accessKeyId = "accessKeyId";
   if (!endpoint) errors.baseUrl = "baseUrl";
   if (!/^[!-~]{1,8192}$/.test(draft.apiKey.trim())) errors.apiKey = "apiKey";
   if (endpoint && !draft.authorized) errors.authorization = "authorization";

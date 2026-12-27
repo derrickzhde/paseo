@@ -2,6 +2,8 @@ import { describe, expect, it, test } from "vitest";
 import {
   balanceToneFromRemaining,
   isWrapperLaunch,
+  parseKimiUsage,
+  parseMiniMaxUsage,
   toneFromUsedPct,
   usedPctOf,
   windowFromUsedPct,
@@ -106,6 +108,197 @@ test.each([
     expect(window.durationSeconds).toBe(durationSeconds ?? undefined);
   },
 );
+
+describe("parseKimiUsage", () => {
+  it("keeps legacy coding usage window ids and labels", () => {
+    expect(
+      parseKimiUsage({
+        usage: {
+          limit: "100",
+          remaining: "74",
+          resetTime: "2026-02-11T17:32:50Z",
+        },
+      }),
+    ).toMatchObject({
+      status: "available",
+      windows: [
+        {
+          id: "coding_usage",
+          label: "Usage limit",
+          usedPct: 26,
+          remainingPct: 74,
+          resetsAt: "2026-02-11T17:32:50Z",
+        },
+      ],
+    });
+  });
+
+  it("parses usages.limit_5h and limit_7d ratios as percents", () => {
+    expect(
+      parseKimiUsage({
+        usages: {
+          limit_5h: { used_ratio: 0.08, reset_time: "2026-02-11T17:32:50Z" },
+          limit_7d: { usedRatio: 0.19, resetTime: "2026-02-18T00:00:00Z" },
+        },
+      }),
+    ).toMatchObject({
+      status: "available",
+      windows: [
+        {
+          id: "limit_5h",
+          label: "5-hour limit",
+          usedPct: 8,
+          remainingPct: 92,
+          resetsAt: "2026-02-11T17:32:50Z",
+        },
+        {
+          id: "limit_7d",
+          label: "7-day limit",
+          usedPct: 19,
+          remainingPct: 81,
+          resetsAt: "2026-02-18T00:00:00Z",
+        },
+      ],
+    });
+  });
+
+  it("parses camelCase limit5h and limit7d", () => {
+    expect(
+      parseKimiUsage({
+        limit5h: { usedRatio: 0.5, resetTime: "2026-03-01T00:00:00Z" },
+        limit7d: { used_ratio: 0.25, reset_time: "2026-03-08T00:00:00Z" },
+      }),
+    ).toMatchObject({
+      status: "available",
+      windows: [
+        { id: "limit_5h", usedPct: 50, resetsAt: "2026-03-01T00:00:00Z" },
+        { id: "limit_7d", usedPct: 25, resetsAt: "2026-03-08T00:00:00Z" },
+      ],
+    });
+  });
+
+  it("uses monthly quotas only when reported, skipping invalid ratios", () => {
+    expect(
+      parseKimiUsage({
+        usages: {
+          month_total: { used_ratio: 0.125 },
+          limit_7d: { used_ratio: "" },
+          limit_5h: { usedRatio: 10 },
+        },
+      }),
+    ).toMatchObject({ windows: [{ id: "month_total", usedPct: 12.5 }] });
+  });
+  it("does not return a successful empty report for an unrecognized payload", () => {
+    expect(parseKimiUsage({ unexpected: true })).toEqual({
+      status: "error",
+      error: "Unrecognized Kimi usage response",
+    });
+  });
+});
+
+describe("parseMiniMaxUsage", () => {
+  it("keeps legacy remaining-percent windows", () => {
+    expect(
+      parseMiniMaxUsage({
+        model_remains: [
+          {
+            model_name: "MiniMax-M2.7",
+            end_time: Date.parse("2026-06-19T05:00:00.000Z"),
+            weekly_end_time: Date.parse("2026-06-26T00:00:00.000Z"),
+            current_interval_remaining_percent: 75,
+            current_weekly_remaining_percent: 76,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      status: "available",
+      windows: [
+        {
+          id: "interval_MiniMax-M2.7",
+          label: "MiniMax-M2.7 · Interval",
+          usedPct: 25,
+          resetsAt: "2026-06-19T05:00:00.000Z",
+        },
+        {
+          id: "weekly_MiniMax-M2.7",
+          label: "MiniMax-M2.7 · Weekly",
+          usedPct: 24,
+          resetsAt: "2026-06-26T00:00:00.000Z",
+        },
+      ],
+    });
+  });
+
+  it("parses M Plan used-percent strings and unix millisecond resets", () => {
+    expect(
+      parseMiniMaxUsage({
+        model_remains: [
+          {
+            model_name: "MiniMax-M2",
+            current_interval_used_percent: "8%",
+            current_weekly_used_percent: "19%",
+            current_interval_status: 1,
+            current_weekly_status: 1,
+            end_time: Date.parse("2026-06-19T05:00:00.000Z"),
+            weekly_end_time: Date.parse("2026-06-26T00:00:00.000Z"),
+          },
+        ],
+      }),
+    ).toMatchObject({
+      status: "available",
+      windows: [
+        {
+          id: "interval_MiniMax-M2",
+          usedPct: 8,
+          remainingPct: 92,
+          resetsAt: "2026-06-19T05:00:00.000Z",
+          tone: "ok",
+        },
+        {
+          id: "weekly_MiniMax-M2",
+          usedPct: 19,
+          remainingPct: 81,
+          resetsAt: "2026-06-26T00:00:00.000Z",
+          tone: "ok",
+        },
+      ],
+    });
+  });
+
+  it("omits a bogus percent on unlimited windows and allows a missing interval", () => {
+    expect(
+      parseMiniMaxUsage({
+        model_remains: [
+          {
+            model_name: "MiniMax-M2",
+            current_weekly_status: 3,
+            current_weekly_remaining_percent: 0,
+            current_weekly_used_percent: "100%",
+            weekly_end_time: Date.parse("2026-06-26T00:00:00.000Z"),
+          },
+        ],
+      }),
+    ).toMatchObject({
+      status: "available",
+      windows: [
+        {
+          id: "weekly_MiniMax-M2",
+          usedPct: null,
+          remainingPct: null,
+          resetsAt: "2026-06-26T00:00:00.000Z",
+          tone: "default",
+        },
+      ],
+    });
+  });
+
+  it("keeps no-quota semantics for an empty token plan", () => {
+    expect(parseMiniMaxUsage({ model_remains: null })).toEqual({
+      status: "unavailable",
+      problem: { kind: "no_quota", detail: "No active coding plan" },
+    });
+  });
+});
 
 describe("isWrapperLaunch", () => {
   const isolatingFlags = ["--settings", "--bare", "-c", "-p"];

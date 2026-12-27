@@ -34,7 +34,7 @@ export interface UsageBalance {
   used?: number | null;
   remaining?: number | null;
   limit?: number | null;
-  unit: "usd" | "credits" | "requests" | "tokens";
+  unit: "usd" | "cny" | "credits" | "requests" | "tokens";
   resetsAt?: string | null;
   tone?: UsageWindow["tone"];
 }
@@ -303,3 +303,6 @@ export function isWrapperLaunch({
   }
   return false;
 }
+
+export { parseKimiUsage } from "./kimi-usage.js";
+export { parseMiniMaxUsage } from "./minimax-usage.js";

@@ -10,6 +10,10 @@ const providerUsageLabels = {
   monthly: { label: "Monthly", key: "providerUsage.labels.monthly" },
   code_review: { label: "Code review", key: "providerUsage.labels.codeReview" },
   credits: { label: "Credits", key: "providerUsage.labels.credits" },
+  plan_status: { label: "Status", key: "providerUsage.planDetails.status" },
+  plan_expiry: { label: "Expires", key: "providerUsage.planDetails.expires" },
+  plan_renew: { label: "Auto-renew", key: "providerUsage.planDetails.renew" },
+  plan_valid: { label: "Validity", key: "providerUsage.planDetails.validity" },
   monthly_credits: { label: "Monthly credits", key: "providerUsage.labels.monthlyCredits" },
 } as const;
 
@@ -19,6 +23,9 @@ export function formatUsageAccountName(entry: UsageReportEntry): string {
 }
 
 export function formatProviderUsageLabel(id: string, label: string, t: TFunction = i18n.t): string {
+  if (id === "five_hour" && label === "5 hours") return t("providerUsage.planDetails.fiveHours");
+  if ((id === "CNY" || id === "USD") && label === "Balance · " + id)
+    return t("providerUsage.planDetails.balance") + " · " + id;
   const reviewPrefix = "Code review · ";
   if (id.startsWith("code_review:") && label.startsWith(reviewPrefix)) {
     const periodId = id.slice("code_review:".length);
@@ -29,6 +36,36 @@ export function formatProviderUsageLabel(id: string, label: string, t: TFunction
     providerUsageLabels[id as keyof typeof providerUsageLabels] ??
     (id === "five_hour" ? providerUsageLabels.session : undefined);
   return standard?.label === label ? t(standard.key) : label;
+}
+
+export function formatPlanDetail(id: string, value: string, t: TFunction = i18n.t) {
+  if (id === "plan_expiry") {
+    // A provider's zone-less wall time must not be reinterpreted as the device's local time.
+    if (!/(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) return value;
+    return new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(value));
+  }
+  if (id === "plan_renew") {
+    if (value === "On") return t("providerUsage.planDetails.on");
+    if (value === "Off") return t("providerUsage.planDetails.off");
+  }
+  if (id === "plan_status") {
+    switch (value) {
+      case "active":
+      case "VALID":
+      case "ACTIVE":
+      case "Running":
+        return t("providerUsage.planDetails.active");
+      case "EXPIRED":
+      case "Expired":
+        return t("providerUsage.planDetails.expired");
+      case "used_up":
+        return t("providerUsage.planDetails.usedUp");
+    }
+  }
+  return value;
 }
 
 export function clampPct(value: number): number {
@@ -210,10 +247,11 @@ export function formatAmount(
   locale: string | undefined = i18n.resolvedLanguage,
 ): string {
   switch (unit) {
+    case "cny":
     case "usd":
       return new Intl.NumberFormat(locale, {
         style: "currency",
-        currency: "USD",
+        currency: unit.toUpperCase(),
         // A spend under a dollar keeps the cents rounding would erase: "$0.0123".
         maximumFractionDigits: value !== 0 && Math.abs(value) < 1 ? 4 : 2,
       }).format(value);
@@ -237,7 +275,7 @@ export function formatShortAmount(
   locale: string | undefined = i18n.resolvedLanguage,
 ): string {
   const currency: Intl.NumberFormatOptions =
-    unit === "usd" ? { style: "currency", currency: "USD" } : {};
+    unit === "usd" || unit === "cny" ? { style: "currency", currency: unit.toUpperCase() } : {};
   if (unit === "tokens" || Math.abs(value) >= 1000) {
     return new Intl.NumberFormat(locale, {
       ...currency,
@@ -248,7 +286,7 @@ export function formatShortAmount(
   const fractionDigits = Number.isInteger(value) ? 0 : 2;
   return new Intl.NumberFormat(locale, {
     ...currency,
-    minimumFractionDigits: unit === "usd" ? fractionDigits : 0,
+    minimumFractionDigits: currency.currency ? fractionDigits : 0,
     maximumFractionDigits: fractionDigits,
   }).format(value);
 }

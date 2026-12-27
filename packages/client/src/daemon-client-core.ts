@@ -28,6 +28,7 @@ import type {
 } from "@getpaseo/protocol/messages";
 import type { DaemonClientsSnapshot, HelloClientInfo } from "@getpaseo/protocol/daemon-clients";
 import type { PluginListingDetail, PluginListingIndex } from "@getpaseo/protocol/plugin-registry";
+import { isUsagePlan } from "@getpaseo/protocol/usage-plans";
 import { legacyUsageIcon } from "./legacy-usage-icons.js";
 import { subscribeTimeline, type TimelineMessage } from "./timeline-subscription/index.js";
 import { ProviderSnapshotUpdates } from "./provider-snapshots/index.js";
@@ -7007,6 +7008,8 @@ export class DaemonClientCore {
     if (action.kind === "link" && features.usageConnectionLinks !== true)
       throw new Error("Update the Paseo host to link usage sources to connections.");
     if (action.kind === "add") {
+      if (isUsagePlan(action.template) && features.planUsageSources !== true)
+        throw new Error("Update the Paseo host to add plan usage sources.");
       if (action.template === "vm2api" && features.vm2apiUsage !== true)
         throw new Error("Update the Paseo host to add vm2api usage sources.");
       this.requirePrivateKeyTransport();

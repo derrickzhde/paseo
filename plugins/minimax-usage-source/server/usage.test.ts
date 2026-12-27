@@ -270,6 +270,49 @@ describe("minimax usage source", () => {
     });
   });
 
+  it("parses MiniMax M Plan used-percent strings", async () => {
+    process.env["MINIMAX_API_KEY"] = "minimax_test_token";
+    fetchApi = mockFetch(
+      new Map([
+        [
+          "https://api.minimax.io/v1/token_plan/remains",
+          () =>
+            jsonResponse({
+              model_remains: [
+                {
+                  model_name: "MiniMax-M2",
+                  current_interval_used_percent: "8%",
+                  current_weekly_used_percent: "19%",
+                  current_interval_status: 1,
+                  current_weekly_status: 1,
+                  end_time: Date.parse("2026-06-19T05:00:00.000Z"),
+                  weekly_end_time: Date.parse("2026-06-26T00:00:00.000Z"),
+                },
+              ],
+            }),
+        ],
+      ]),
+    );
+
+    const miniMax = findProvider(await service().listUsage(), "minimax");
+
+    expect(miniMax).toMatchObject({
+      status: "available",
+      windows: [
+        expect.objectContaining({
+          id: "interval_MiniMax-M2",
+          usedPct: 8,
+          resetsAt: "2026-06-19T05:00:00.000Z",
+        }),
+        expect.objectContaining({
+          id: "weekly_MiniMax-M2",
+          usedPct: 19,
+          resetsAt: "2026-06-26T00:00:00.000Z",
+        }),
+      ],
+    });
+  });
+
   it("marks exhausted MiniMax interval windows with a danger tone", async () => {
     process.env["MINIMAX_API_KEY"] = "minimax_test_token";
     fetchApi = mockFetch(

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   manage: vi.fn(),
   vm2apiUsage: true,
+  planUsageSources: true,
   usageConnectionLinks: true,
   close: vi.fn(async () => {}),
   read: vi.fn(() => "secret-test-key\n"),
@@ -12,6 +13,7 @@ vi.mock("../../utils/client.js", () => ({
       features: {
         managedUsageSources: true,
         vm2apiUsage: mocks.vm2apiUsage,
+        planUsageSources: mocks.planUsageSources,
         usageConnectionLinks: mocks.usageConnectionLinks,
       },
     }),
@@ -37,6 +39,7 @@ describe("usage source CLI", () => {
   beforeEach(() => {
     mocks.manage.mockReset();
     mocks.vm2apiUsage = true;
+    mocks.planUsageSources = true;
     mocks.usageConnectionLinks = true;
     mocks.close.mockReset();
     mocks.read.mockClear();
@@ -66,6 +69,28 @@ describe("usage source CLI", () => {
       expect.objectContaining({ kind: "add", apiKey: "secret-test-key" }),
     );
     expect(JSON.stringify(result)).not.toContain("secret-test-key");
+  });
+  it("gates cloud sources before reading keys and sends the ID and secret separately", async () => {
+    const options = {
+      daemonTarget,
+      template: "tencent",
+      authorizeUrl: "https://tokenhub.tencentcloudapi.com/",
+      keyStdin: true,
+    } as const;
+    mocks.planUsageSources = false;
+    await expect(runUsageSource("add", undefined, options)).rejects.toThrow(/Update/);
+    expect(mocks.read).not.toHaveBeenCalled();
+    mocks.planUsageSources = true;
+    mocks.read.mockReturnValueOnce("test-id\ntest-secret\n");
+    mocks.manage.mockResolvedValue({ sources: [] });
+    await runUsageSource("add", undefined, options);
+    expect(mocks.manage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessKeyId: "test-id",
+        apiKey: "test-secret",
+        baseUrl: options.authorizeUrl,
+      }),
+    );
   });
   it("fails authorization before reading stdin", async () => {
     await expect(

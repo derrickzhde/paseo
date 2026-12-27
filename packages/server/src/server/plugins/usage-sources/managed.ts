@@ -9,6 +9,8 @@ import {
   type ManageUsageSourcesAction,
   type UsageReport,
 } from "@getpaseo/protocol/messages";
+import { isUsagePlan, usageCloudAction, usagePlans } from "@getpaseo/protocol/usage-plans";
+import { usageRequest } from "./plan-request.js";
 import { ProviderConnectionVault } from "../../agent/provider-connection-vault.js";
 import { parseUsageResponse } from "./api-templates.js";
 import type { UsageSourceRegistry } from "./index.js";
@@ -21,10 +23,16 @@ const recordSchema = z
     vm2apiMode: Vm2apiUsageModeSchema.optional(),
     connectionIds: z.array(z.string()).optional(),
     endpoint: z.string().max(2048),
+    accessKeyId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,256}$/)
+      .optional(),
     apiKey: z.string().regex(/^[!-~]{1,8192}$/),
   })
   .refine(
-    ({ label, endpoint, apiKey, template, vm2apiMode }) =>
+    ({ label, endpoint, apiKey, template, vm2apiMode, accessKeyId }) =>
+      !!usageCloudAction(template) === !!accessKeyId &&
+      (!accessKeyId || !label.includes(accessKeyId)) &&
       usageSourceEndpoint(template, endpoint, vm2apiMode) === endpoint &&
       !label.includes(apiKey) &&
       !endpoint.includes(apiKey),
@@ -52,8 +60,10 @@ export class UsageSourceError extends Error {
 // Discard gateway error bodies and unrecognized fields. Never return a caller-controlled
 // string (including an echoed Authorization header) in a report or an error.
 async function readReport(account: Account) {
+  const request = usageRequest(account);
   const response = await fetch(account.endpoint, {
-    headers: { Authorization: `Bearer ${account.apiKey}`, Accept: "application/json" },
+    ...request,
+    headers: { ...request.headers, Accept: "application/json" },
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   }).catch(() => {
@@ -76,11 +86,20 @@ async function readReport(account: Account) {
       if (size > 512 * 1024) throw new UsageSourceError("unsupported");
       chunks.push(value);
     }
-    return parseUsageResponse(
+    const report = parseUsageResponse(
       account.template,
       JSON.parse(Buffer.concat(chunks).toString("utf8")),
       account.vm2apiMode,
     );
+    if (isUsagePlan(account.template)) {
+      const data = JSON.stringify(report);
+      if (
+        data.includes(account.apiKey) ||
+        (account.accessKeyId && data.includes(account.accessKeyId))
+      )
+        throw new Error("Invalid report");
+    }
+    return report;
   } catch {
     throw new UsageSourceError("unsupported");
   } finally {
@@ -102,9 +121,18 @@ function makeAccount(action: Add, storage: ProviderConnectionVault["storage"]): 
     template: action.template,
     vm2apiMode: action.vm2apiMode ?? (action.template === "vm2api" ? "quota" : undefined),
     apiKey: action.apiKey,
+    accessKeyId: action.accessKeyId,
   });
   if (!parsed.success) throw new UsageSourceError("invalid");
   return parsed.data;
+}
+
+function sourceName(account: Account) {
+  if (account.template === "vm2api")
+    return `vm2api · ${account.vm2apiMode === "upstream" ? "Upstream plan" : "API key quota"}`;
+  return isUsagePlan(account.template)
+    ? usagePlans[account.template].label
+    : labels[account.template];
 }
 
 export class ManagedUsageSources {
@@ -135,9 +163,7 @@ export class ManagedUsageSources {
   private register(account: Account, initial?: UsageReport) {
     this.registry.registerManualAccount(
       `managed.${account.id}`,
-      account.template === "vm2api"
-        ? `vm2api · ${account.vm2apiMode === "upstream" ? "Upstream plan" : "API key quota"}`
-        : labels[account.template],
+      sourceName(account),
       account.label,
       async () => {
         if (!this.enabled()) return { status: "error", error: errors.disabled };
@@ -211,7 +237,11 @@ export class ManagedUsageSources {
         if (!this.enabled()) throw new UsageSourceError("disabled");
         if (
           this.accounts.some(
-            (item) => item.endpoint === account.endpoint && item.apiKey === account.apiKey,
+            (item) =>
+              item.endpoint === account.endpoint &&
+              item.apiKey === account.apiKey &&
+              (!account.accessKeyId ||
+                (item.template === account.template && item.accessKeyId === account.accessKeyId)),
           )
         )
           throw new UsageSourceError("invalid");
