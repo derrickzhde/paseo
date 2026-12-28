@@ -225,11 +225,9 @@ test.each(["claude", "codex"] as const)(
       await expect.poll(() => requests.length, { timeout: 20000 }).toBe(1);
       originalId = (await current())?.persistence?.sessionId;
       expect(originalId).toBeTruthy();
-      const receipt = await client.switchAgentProvider(agent.id, {
-        provider: b,
+      const receipt = await client.sendAgentMessage(agent.id, "paseo-next-turn", {
         activeTurnBehavior: "queue",
-        preserveNativeSession: true,
-        text: "paseo-next-turn",
+        providerSwitch: { provider: b, preserveNativeSession: true },
       });
       expect(receipt.deliveryStatus).toBe("queued");
       expect(await current()).toMatchObject({ provider: a, usageConnectionId: a });

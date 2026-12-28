@@ -146,6 +146,9 @@ function deferredTransport(
     get maxFrameBytes() {
       return transport?.maxFrameBytes;
     },
+    get relayed() {
+      return transport?.relayed;
+    },
     local,
     get confidential() {
       return confidential?.();

@@ -30,6 +30,7 @@ import type { WorkspaceRuntimeStore } from "../../workspace-runtime-store/index.
 import { createTestProjectConfigStore } from "../../../test-utils/project-config-store.js";
 import { createWorkspaceScriptsService } from "./workspace-scripts-service.js";
 import type { PluginLifecycle } from "../../plugins/lifecycle/index.js";
+import type { DaemonCaller } from "../../authorization/index.js";
 
 const logger = pino({ level: "silent" });
 
@@ -521,30 +522,23 @@ describe("start", () => {
     });
   });
 
-  test("runs command.run.before with purpose port when preparing a service script", async () => {
-    const hookRequests: Array<{ name: string; request: unknown }> = [];
+  test("hands command.run.before the caller that starts the script", async () => {
+    const hookCallers: Array<DaemonCaller | undefined> = [];
     const lifecycle: Pick<PluginLifecycle, "before"> = {
-      async before(name, hookRequest) {
-        hookRequests.push({ name, request: hookRequest });
+      async before(_name, hookRequest, caller) {
+        hookCallers.push(caller);
         return hookRequest;
       },
     };
+    const caller: DaemonCaller = {
+      account: { id: "acct-1", service: false, label: "Phone", permissions: [], metadata: {} },
+      origin: { sessionId: "session-1", transport: "direct" },
+    };
     const { service, spawnCalls } = buildService({ lifecycle });
-    await service.start(request);
+    await service.start(request, caller);
     await spawnCalls[0].prepareCommand?.({ command: "/usr/bin/portmake", env: {} });
 
-    expect(hookRequests).toEqual([
-      {
-        name: "command.run.before",
-        request: {
-          workspaceId: "ws-1",
-          cwd: "/tmp/repo",
-          purpose: "port",
-          command: "/usr/bin/portmake",
-          env: {},
-        },
-      },
-    ]);
+    expect(hookCallers).toEqual([caller]);
   });
 
   test("reports the launcher error when spawning fails", async () => {

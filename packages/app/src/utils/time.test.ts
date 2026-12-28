@@ -176,4 +176,30 @@ describe("formatMessageTimestamp", () => {
     expect(formatted).toMatch(/10:12/);
     expect(formatted).not.toMatch(/22:12/);
   });
+
+  it("reuses cached Intl.DateTimeFormat instances instead of calling toLocaleDateString per older message", () => {
+    const now = new Date(2026, 4, 14, 17, 30);
+    const recentA = new Date(2026, 4, 12, 10, 15);
+    const recentB = new Date(2026, 4, 11, 22, 12);
+    const olderA = new Date(2026, 3, 1, 9, 5);
+    const olderB = new Date(2026, 2, 15, 14, 40);
+
+    // Warm the lazy module-level formatters once.
+    const expectedRecentA = formatMessageTimestamp(recentA, now);
+    const expectedOlderA = formatMessageTimestamp(olderA, now);
+
+    const toLocaleDateStringSpy = vi.spyOn(Date.prototype, "toLocaleDateString");
+    const dateTimeFormatSpy = vi.spyOn(Intl, "DateTimeFormat");
+    try {
+      expect(formatMessageTimestamp(recentA, now)).toBe(expectedRecentA);
+      expect(formatMessageTimestamp(recentB, now)).toMatch(/Monday/);
+      expect(formatMessageTimestamp(olderA, now)).toBe(expectedOlderA);
+      expect(formatMessageTimestamp(olderB, now)).toMatch(/2026/);
+      expect(toLocaleDateStringSpy).not.toHaveBeenCalled();
+      expect(dateTimeFormatSpy).not.toHaveBeenCalled();
+    } finally {
+      toLocaleDateStringSpy.mockRestore();
+      dateTimeFormatSpy.mockRestore();
+    }
+  });
 });

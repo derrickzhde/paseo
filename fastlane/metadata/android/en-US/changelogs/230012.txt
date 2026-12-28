@@ -1,0 +1,6 @@
+- Fork release integrating upstream v0.23.0: Includes upstream v0.23.0, listed in full below. Download this fork from GitHub releases.
+
+Added
+- Usage for Chinese AI plans: Add usage sources for GLM, Z.ai, MiniMax, Kimi, MiMo, DeepSeek, Tencent Cloud, Volcengine, and Alibaba Model Studio, with the region or plan you choose. Baidu Qianfan opens its plan console.
+
+Full notes: https://paseo.sh/changelog

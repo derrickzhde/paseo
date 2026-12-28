@@ -274,6 +274,7 @@ export const LEGACY_DOCS_FRAGMENT_REDIRECTS: Record<string, string> = {
   "/docs/cli#usage-in-scripts": "/docs/cli#machine-readable-output-and-scripting",
   "/docs/cli#connected-hosts": "/docs/reference/cli#paseo-host",
   "/docs/cli#provider-diagnostics": "/docs/reference/cli#paseo-provider",
+  "/docs/cli#plugin-authentication": "/docs/reference/cli#paseo-auth",
   "/docs/cli#running-agents": "/docs/reference/cli#paseo-run",
   "/docs/cli#projects": "/docs/reference/cli#paseo-project",
   "/docs/cli#workspaces": "/docs/reference/cli#paseo-workspace",

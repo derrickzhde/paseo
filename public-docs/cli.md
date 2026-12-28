@@ -67,7 +67,7 @@ Workspace-scoped commands such as `paseo script` and `paseo terminal` accept `--
 Identifier matching depends on the resource type:
 
 - **Agents**: match a full UUID, an unambiguous case-insensitive ID prefix, or an exact or partial agent title. Ambiguous prefixes or titles fail without making changes.
-- **Terminals**: match an exact terminal ID, an unambiguous case-insensitive ID prefix, or an exact or partial terminal name.
+- **Terminals**: match an exact terminal ID, an unambiguous case-insensitive ID prefix, or an exact or partial terminal name. For an ID that starts with `trm_`, the prefix may be left out.
 - **Connected hosts (`paseo host`)**: require the exact `registrationId` (such as `hst_...`), never the host label.
 - **Workspaces, projects, schedules, and usage reports**: require the exact ID returned by their `ls` or `create` commands.
 
@@ -125,6 +125,8 @@ echo "$verdict" | jq -e '.passed == true' >/dev/null
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`                  | Command succeeded. `paseo usage` also exits `0` when individual usage reports are unavailable or failed.                                                                                  |
 | `1`                  | Command failed because of invalid arguments, an ambiguous or missing target, an unreachable daemon, or a blocked action such as `PROJECT_REMOVE_BLOCKED` or a non-forced archive warning. |
+| `2`                  | A non-interactive [`paseo auth`](/docs/reference/cli#paseo-auth) call requires prompt input or cancellation arrived after the host admitted a credential save.                            |
+| `130`                | An interactive [`paseo auth`](/docs/reference/cli#paseo-auth) login or method chooser was cancelled with Ctrl-C.                                                                          |
 | Supervisor exit code | `paseo daemon run` stays attached in the foreground and exits with the supervisor process's exit code.                                                                                    |
 
 Errors are written to stderr. Commands that use the structured error renderer format errors as JSON when `--json` is set, while commands such as `paseo attach` write plain-text errors. Commands handle closed stdout pipes (`EPIPE`, such as `paseo ls | head -n 1`) cleanly without raising an uncaught error.
@@ -172,12 +174,14 @@ paseo host add ssh://deploy@build-box --label build-box --meta role=ci
 paseo host ls --json
 ```
 
-### Schedule a recurring task
+### Schedule a recurring task and manage access
 
-Use [`paseo schedule`](/docs/reference/cli#paseo-schedule) to launch a fresh agent every 30 minutes:
+Use [`paseo schedule`](/docs/reference/cli#paseo-schedule) to launch a fresh agent every 30 minutes, or use [`paseo access`](/docs/reference/cli#paseo-access) to lock down daemon access with paired device credentials:
 
 ```bash
 paseo schedule create --every 30m --provider codex --cwd ~/dev/my-app "Check CI status and summarize failures"
+paseo access enable
+paseo access invite --account Alex --role collaborator --expires 2h
 ```
 
 ### Add a usage API account

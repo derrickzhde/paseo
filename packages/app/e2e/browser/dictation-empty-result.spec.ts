@@ -1,11 +1,14 @@
 import { expect, test } from "../support/fixtures";
 import {
   composerLocator,
+  expectComposerText,
   expectComposerVisible,
   fillComposerDraft,
 } from "../support/helpers/composer";
 import {
   discardDictation,
+  expectDictationDecision,
+  expectDictationToast,
   expectEmptyDictation,
   installSyntheticMicrophone,
   observeDictation,
@@ -43,25 +46,30 @@ test.describe("Dictation empty result", () => {
       await fillComposerDraft(page, "Keep this draft");
       await recordDictation(page, observed);
       await expectEmptyDictation(page);
-      await page.keyboard.press("ControlOrMeta+d");
       await page.keyboard.press("ControlOrMeta+Shift+d");
       await page.keyboard.press("Enter");
       await expectEmptyDictation(page);
-      await page.getByRole("button", { name: "Retry dictation" }).press("Enter");
+      expect(observed.recordings).toHaveLength(1);
+      await page.keyboard.press("ControlOrMeta+d");
       await expect.poll(() => observed.recordings.length).toBe(2);
       await expectEmptyDictation(page);
+      await page.getByRole("button", { name: "Retry dictation" }).press("Enter");
+      await expect.poll(() => observed.recordings.length).toBe(3);
+      await expectEmptyDictation(page);
       await retryDictation(page);
+      await expect.poll(() => observed.recordings.length).toBe(4);
       await expectEmptyDictation(page);
 
-      expect(observed.recordings).toHaveLength(3);
+      expect(observed.recordings).toHaveLength(4);
       expect(observed.recordings[0].audio.length).toBeGreaterThan(0);
       expect(observed.recordings[0].finalSeq).toBe(observed.recordings[0].audio.length - 1);
       expect(observed.recordings[0].text).toBe("");
       expect(observed.recordings[1]).toEqual(observed.recordings[0]);
       expect(observed.recordings[2]).toEqual(observed.recordings[0]);
-      await page.getByRole("button", { name: "Cancel dictation" }).press("Enter");
+      expect(observed.recordings[3]).toEqual(observed.recordings[0]);
+      await page.getByRole("button", { name: "Discard recording" }).press("Enter");
       await expect(composerLocator(page)).toBeEditable();
-      await expect(composerLocator(page)).toHaveValue("Keep this draft");
+      await expectComposerText(page, "Keep this draft");
     } finally {
       await agent.cleanup();
     }
@@ -86,7 +94,7 @@ test.describe("Dictation empty result", () => {
         await page.keyboard.press("Escape");
         await expect(composerLocator(page)).toBeEditable();
         await expect(composerLocator(page)).toBeFocused();
-        await expect(composerLocator(page)).toHaveValue("");
+        await expectComposerText(page, "");
       } finally {
         await agent.cleanup();
       }
@@ -105,9 +113,8 @@ test("keeps the timer visible when transcription fails", async ({ page }) => {
     await openAgentRoute(page, agent);
     await expectComposerVisible(page);
     await recordDictation(page, observed);
-    await expect(page.getByText(/^Dictation failed/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry dictation" })).toBeVisible();
-    await expect(page.getByText(/^\d{2}:\d{2}$/)).toBeVisible();
+    await expectDictationToast(page, /^Transcription failed: ./, { timeout: 20_000 });
+    await expectDictationDecision(page);
     await discardDictation(page);
     await expect(composerLocator(page)).toBeEditable();
   } finally {

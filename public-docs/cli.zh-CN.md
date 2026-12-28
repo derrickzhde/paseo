@@ -65,7 +65,7 @@ paseo status                                    # Check local daemon status
 不同资源类型的标识符匹配规则如下：
 
 - **Agent**：支持完整 UUID、无歧义的不区分大小写 ID 前缀，以及精确或部分标题。出现歧义时会直接失败而不做任何修改。
-- **终端**：支持精确终端 ID、无歧义的不区分大小写 ID 前缀，以及精确或部分终端名称。
+- **终端**：支持精确终端 ID、无歧义的不区分大小写 ID 前缀，以及精确或部分终端名称。以 `trm_` 开头的 ID 可以省略该前缀。
 - **已连接主机（`paseo host`）**：必须使用精确的 `registrationId`（例如 `hst_...`），不能使用主机标签。
 - **工作区、项目、定时任务和使用量报告**：必须使用对应 `ls` 或 `create` 命令返回的精确 ID。
 
@@ -123,6 +123,8 @@ echo "$verdict" | jq -e '.passed == true' >/dev/null
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `0`               | 命令执行成功。即使单个使用量报告不可用或失败，`paseo usage` 也会返回 `0`。                                                  |
 | `1`               | 命令失败，包括参数无效、目标缺失或有歧义、无法连接 daemon，或操作被阻止（例如 `PROJECT_REMOVE_BLOCKED` 或非强制归档警告）。 |
+| `2`               | 非交互式 [`paseo auth`](/docs/reference/cli#paseo-auth) 调用需要提示输入，或主机已准许保存凭据导致取消过晚。                |
+| `130`             | 在交互式 [`paseo auth`](/docs/reference/cli#paseo-auth) 登录或方法选择器中按下了 Ctrl-C。                                   |
 | supervisor 退出码 | `paseo daemon run` 在前台保持运行，退出时透传本地 supervisor 进程的退出码。                                                 |
 
 错误信息写入 stderr。使用结构化错误渲染器的命令在传入 `--json` 时会以 JSON 格式输出错误，而 `paseo attach` 等命令仍输出纯文本错误。当 stdout 管道提前关闭（`EPIPE`，例如 `paseo ls | head -n 1`）时，命令会正常结束，不会抛出未捕获错误。
@@ -170,12 +172,14 @@ paseo host add ssh://deploy@build-box --label build-box --meta role=ci
 paseo host ls --json
 ```
 
-### 创建周期性定时任务 {#schedule-a-recurring-task}
+### 创建周期性定时任务并管理访问权限 {#schedule-a-recurring-task-and-manage-access}
 
-使用 [`paseo schedule`](/docs/reference/cli#paseo-schedule) 每 30 分钟启动一个新的 Agent：
+使用 [`paseo schedule`](/docs/reference/cli#paseo-schedule) 每 30 分钟启动一个新的 Agent，或使用 [`paseo access`](/docs/reference/cli#paseo-access) 通过配对设备凭证锁定 daemon 访问权限：
 
 ```bash
 paseo schedule create --every 30m --provider codex --cwd ~/dev/my-app "Check CI status and summarize failures"
+paseo access enable
+paseo access invite --account Alex --role collaborator --expires 2h
 ```
 
 ### 添加用量 API 账号 {#add-a-usage-api-account}

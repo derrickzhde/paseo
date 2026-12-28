@@ -103,13 +103,7 @@ export default defineConfig({
         // Vite can request the file with a version query (`md4c.js?v=<hash>`), so match the
         // path without it.
         if (!id.split("?")[0].endsWith("/lib/module/web/wasm/md4c.js")) return;
-        if (source.includes("export default createMd4cModule")) {
-          return;
-        }
-        const trailer = Math.max(
-          source.lastIndexOf("\nif (typeof exports === 'object'"),
-          source.lastIndexOf('\nif (typeof exports === "object"'),
-        );
+        const trailer = source.lastIndexOf("\nif (typeof exports === 'object'");
         if (trailer < 0) throw new Error("Markdown WASM CommonJS trailer was not found");
         return {
           code: `${source.slice(0, trailer)}\nexport default createMd4cModule;`,
@@ -141,12 +135,14 @@ export default defineConfig({
       name: "compile-react-components",
       enforce: "pre",
       transform(source, id) {
-        // Exercise compiler-sensitive labels, overlay lifetime and timeline row revisions in the same
-        // form as Expo.
+        // Exercise compiler-sensitive labels, overlay lifetime, timeline row revisions and themed
+        // sidebar styles in the same form as Expo.
         const usageComponent = id.includes("/src/usage/") && id.endsWith(".tsx");
         const overlayLayer = id.endsWith("/src/lib/overlay-root.ts");
         const streamRow = id.endsWith("/src/agent-stream/stream-row.tsx");
-        if ((!usageComponent && !overlayLayer && !streamRow) || id.includes(".test.")) return;
+        const sidebarSurface = id.endsWith("/src/components/sidebar-surface.tsx");
+        const compiled = usageComponent || overlayLayer || streamRow || sidebarSurface;
+        if (!compiled || id.includes(".test.")) return;
         const result = transformSync(source, {
           filename: id,
           babelrc: false,
@@ -189,6 +185,7 @@ export default defineConfig({
           include: [
             "src/**/*.{test,spec}.{ts,tsx}",
             "modules/**/*.{test,spec}.{ts,tsx}",
+            "bundler/**/*.{test,spec}.{ts,tsx}",
             "plugins/**/*.{test,spec}.{ts,tsx}",
             "native-release-version.test.ts",
             "app.config.test.ts",
@@ -216,10 +213,7 @@ export default defineConfig({
           name: "browser",
           fileParallelism: false,
           include: ["src/**/*.browser.{test,spec}.{ts,tsx}"],
-          setupFiles: [
-            path.resolve(__dirname, "vitest.setup.ts"),
-            path.resolve(__dirname, "vitest.browser.setup.ts"),
-          ],
+          setupFiles: [path.resolve(__dirname, "vitest.browser.setup.ts")],
           browser: {
             enabled: true,
             provider: playwright({
@@ -247,10 +241,9 @@ export default defineConfig({
      * keeps `process.send` intact so the app tests can boot before hitting the intentional failures.
      */
     pool: "forks",
-    // Unit and browser suites each boot Vite; running both projects at once races the
-    // browser dev server and surfaces as random "Failed to fetch dynamically imported module".
-    sequence: { concurrent: false },
-    maxWorkers: 1,
+    // On 4-CPU CI runners, capping unit tests at 2 workers leaves half the machine idle.
+    // Browser shards set fileParallelism: false and manage their own concurrency in run-tests.mjs.
+    maxWorkers: process.env.CI ? "100%" : 2,
     server: {
       deps: {
         fallbackCJS: true,
@@ -263,10 +256,6 @@ export default defineConfig({
           "react-native-worklets",
           "react-native-gesture-handler",
           "react-native-keyboard-controller",
-          "@dnd-kit/core",
-          "@dnd-kit/sortable",
-          "@dnd-kit/utilities",
-          "expo-router",
         ],
       },
     },
@@ -276,12 +265,6 @@ export default defineConfig({
   // so it scans the native files and dies on imports react-native-web has no answer for.
   // Unbundled, the same imports go through the resolver below and land on the web files.
   optimizeDeps: {
-    // Crawl every browser test up front so Vite does not reload mid-suite.
-    entries: ["src/**/*.browser.{test,spec}.{ts,tsx}", "src/i18n/i18next.ts"],
-    // Browser tests run a long suite; discovering xterm or dnd-kit mid-run reloads Vite and
-    // fails unrelated suites with "Failed to fetch dynamically imported module".
-    holdUntilCrawlEnd: true,
-    force: true,
     // Expo's public navigation barrel also loads screens. Match Metro's web-first resolution
     // while optimizing its CJS dependencies, including DebugContainer.web.js.
     esbuildOptions: {
@@ -300,25 +283,14 @@ export default defineConfig({
     // Bundle the CJS dependencies of the excluded gesture-handler package for the browser.
     include: [
       "react/jsx-runtime",
-      "react-dom/client",
-      "@xterm/addon-serialize",
       "react/compiler-runtime",
-      "@xterm/xterm",
-      "@xterm/addon-fit",
-      "@xterm/addon-clipboard",
-      "@xterm/addon-image",
-      "@xterm/addon-search",
-      "@xterm/addon-unicode11",
-      "@xterm/addon-unicode-graphemes",
-      "@xterm/addon-web-links",
-      "@xterm/addon-webgl",
+      "expo-router/react-navigation",
       "@testing-library/react",
       "@tanstack/react-query",
       "@tanstack/react-virtual",
       "@legendapp/list/react-native",
       "react-i18next",
       "i18next",
-      "@react-navigation/native",
       "@marijn/find-cluster-break",
       "tiny-invariant",
       "react/jsx-dev-runtime",
@@ -327,83 +299,23 @@ export default defineConfig({
       // Loaded by the reanimated-web-style-helpers plugin, which the dependency scan does not see.
       "react-native-web/dist/exports/StyleSheet/compiler/createReactDOMStyle",
       "react-native-web/dist/exports/StyleSheet/preprocess",
-      "@dnd-kit/core",
-      "@dnd-kit/sortable",
-      "@dnd-kit/utilities",
-      "@testing-library/dom",
-      "@react-native-masked-view/masked-view",
-      "turndown",
-      "turndown-plugin-gfm",
-      "react",
-      "react-dom",
-      "react-freeze",
-      "react-native-web/dist/index.js",
-      "react-native-worklets",
-      "zustand",
-      "zustand/shallow",
-      "zustand/middleware",
-      "zustand/vanilla",
-      "fast-deep-equal",
-      "fast-deep-equal/es6",
-      "zod",
-      "markdown-it",
-      "@gorhom/portal",
-      "expo-constants",
-      "expo-modules-core",
-      "mnemonic-id",
-      "buffer",
-      "base64-js",
-      "tweetnacl",
-      "htmlparser2",
-      "use-sync-external-store/shim/with-selector",
-      "@floating-ui/react-native",
-      "semver/functions/parse.js",
-      "semver/ranges/valid.js",
-      "semver/functions/satisfies.js",
-      "@noble/curves/ed25519.js",
-      "@noble/ciphers/chacha.js",
-      "@noble/hashes/sha2.js",
-      "@noble/hashes/hmac.js",
-      "mdast-util-from-markdown",
-      "mdast-util-gfm-table",
-      "micromark-extension-gfm-table",
-      "micromark-util-decode-string",
-      "@codemirror/language",
-      "@codemirror/legacy-modes/mode/clike",
-      "@codemirror/legacy-modes/mode/swift",
-      "@lezer/highlight",
-      "@lezer/common",
-      "@lezer/lr",
-      "@lezer/javascript",
-      "@lezer/json",
-      "@lezer/css",
-      "@lezer/cpp",
-      "@lezer/go",
-      "@lezer/html",
-      "@lezer/java",
-      "@lezer/python",
-      "@lezer/markdown",
-      "@lezer/php",
-      "@lezer/rust",
-      "@lezer/xml",
-      "@lezer/yaml",
-      "lezer-elixir",
-      "mathjax-full/js/mathjax.js",
-      "mathjax-full/js/input/tex.js",
-      "mathjax-full/js/input/tex/ams/AmsConfiguration.js",
-      "mathjax-full/js/output/svg.js",
-      "mathjax-full/js/adaptors/liteAdaptor.js",
-      "mathjax-full/js/handlers/html.js",
       // Dynamically imported by the excluded react-native-enriched-markdown package;
       // pre-optimizing avoids mid-suite Vite re-optimization invalidating browser imports.
       "katex",
+      // Dynamically imported by the Fabric list-ready browser test to mirror React Native's
+      // nativeRuntimeScheduler priority ordering ahead of passive effects.
+      "scheduler",
     ],
     exclude: [
+      // Native only, and faked by the one test that loads the native text input. Bundling it fails
+      // on its imports of React Native internals.
+      "@mattermost/react-native-paste-input",
+      // GPUI-only package installed under packages/app/gpui, not app node_modules.
+      "@react-native-gpui/core/desktop",
       "react-native-enriched-markdown",
       "react-native-reanimated",
       "react-native-gesture-handler",
       "react-native-keyboard-controller",
-      "expo-router",
     ],
   },
   // babel-preset-expo compiles JSX with the automatic runtime, so app modules don't import React.
@@ -416,9 +328,6 @@ export default defineConfig({
     global: "globalThis",
   },
   resolve: {
-    // @dnd-kit and the browser test entry each resolve `react` separately unless deduped;
-    // a second copy leaves hooks on null and breaks DraggableList browser tests.
-    dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
     extensions: [
       ".web.mjs",
       ".web.js",
@@ -524,23 +433,6 @@ export default defineConfig({
       {
         find: /^expo-linking$/,
         replacement: path.resolve(__dirname, "test-stubs/expo-linking.ts"),
-      },
-      // Prebundled expo-router breaks Vitest browser imports and drops the default export.
-      {
-        find: /^expo-router\/react-navigation$/,
-        replacement: path.resolve(__dirname, "test-stubs/expo-router-react-navigation.ts"),
-      },
-      {
-        find: /^expo-router\/native-stack$/,
-        replacement: path.resolve(__dirname, "test-stubs/expo-router-native-stack.ts"),
-      },
-      {
-        find: /^expo-router\/head$/,
-        replacement: path.resolve(__dirname, "test-stubs/expo-router-head.ts"),
-      },
-      {
-        find: /^expo-router$/,
-        replacement: path.resolve(__dirname, "test-stubs/expo-router.ts"),
       },
       // No Node implementation: every call on the real module rejects, so a test
       // touching a persisted store drowns in unhandled rejections.

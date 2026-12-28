@@ -349,6 +349,8 @@ describe("legacy redirects", () => {
       const expectedDirect = [
         "/docs/configuration#password-authentication",
         "/docs/security#direct-connections",
+        "/docs/reference/plugins#authentication-sources",
+        "/docs/reference/cli#paseo-auth",
         "/docs/reference/cli#paseo-hooks",
       ];
       for (const target of expectedDirect) {

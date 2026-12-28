@@ -1,8 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
-import Plus from "lucide-react-native/icons/plus";
-import Settings from "lucide-react-native/icons/settings";
-import { withUnistyles } from "react-native-unistyles";
 import { useCallback, useMemo } from "react";
 import {
   DropdownMenu,
@@ -14,17 +11,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HostMenuItem } from "@/components/hosts/host-menu-item";
 import { getHostPickerLabel } from "@/components/hosts/host-picker";
-import {
-  mutedIconColorMapping,
-  useIconButtonChromeGlyphSize,
-} from "@/components/ui/icon-button-chrome";
+import { Icon } from "@/components/ui/icon";
+import { useIconButtonChromeGlyphSize } from "@/components/ui/icon-button-chrome";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { MenuSettingsRows, SettingsRow, SettingsSwitch } from "@/components/settings";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { Alert } from "@/components/ui/alert";
-import { useHosts } from "@/runtime/host-runtime";
+import { useHostRuntimeIsConnected, useHosts } from "@/runtime/host-runtime";
 import { settingsStyles } from "@/styles/settings";
+import { formatUsageSourceName } from "./format";
 import { useUsageSetting } from "./setting";
 import { useUsageSurface } from "./queries";
 import { useUsageDisplay, type UsageDisplay } from "./display";
@@ -37,15 +33,22 @@ import { useHostFeature } from "@/runtime/host-features";
 import { ApiSourcesPage } from "./api-sources";
 import { ConnectionLinksPage } from "./connection-links";
 
-const ThemedSettings = withUnistyles(Settings);
-const ThemedPlus = withUnistyles(Plus);
-const addSourceIcon = <ThemedPlus size={14} uniProps={mutedIconColorMapping} />;
+const addSourceIcon = <Icon name="plus" size="sm" tone="muted" />;
 
 const HOST_PAGE = "host";
 const SOURCES_PAGE = "sources";
 const ADD_API_SOURCE_PAGE = "add-api-source";
 const API_SOURCES_PAGE = "api-sources";
 const CONNECTION_LINKS_PAGE = "connection-links";
+
+/** Which host the API source and connection link pages manage, if any. */
+function useUsageManagement(serverId: string | null, usageEnabled: boolean) {
+  // Adding a source belongs to the host, even when a direct chat keeps its reports separate.
+  const canAddApiSource = useHostFeature(serverId, "managedUsageSources") && usageEnabled;
+  const managementHost = useUsageSurface(serverId) === "direct" ? null : serverId;
+  const linksHost = useHostFeature(managementHost, "usageConnectionLinks") ? managementHost : null;
+  return { canAddApiSource, managementHost, linksHost };
+}
 
 /**
  * The shared usage preferences, opened from a cog as a popover or compact sheet. Host and Sources
@@ -67,6 +70,7 @@ export function UsageOptions({
   onOpenChange?: (open: boolean) => void;
 }) {
   const setting = useUsageSetting(serverId);
+  const isConnected = useHostRuntimeIsConnected(serverId ?? "");
   const hostLabel = useHosts().find((host) => host.serverId === serverId)?.label ?? serverId;
   const { t } = useTranslation();
   const displayAsOptions: SegmentedControlOption<UsageDisplayAs>[] = [
@@ -83,10 +87,10 @@ export function UsageOptions({
   const display = providedDisplay ?? fallbackDisplay;
   const { inSidebar, setInSidebar } = useUsageInSidebar();
   const hostChoice = hasHostChoice(hostSelection) ? hostSelection : null;
-  // Adding a source belongs to the host, even when a direct chat keeps its reports separate.
-  const canAddApiSource = useHostFeature(serverId, "managedUsageSources") && setting.enabled;
-  const managementHost = useUsageSurface(serverId) === "direct" ? null : serverId;
-  const linksHost = useHostFeature(managementHost, "usageConnectionLinks") ? managementHost : null;
+  const { canAddApiSource, managementHost, linksHost } = useUsageManagement(
+    serverId,
+    setting.enabled,
+  );
 
   const arrangedReports = useMemo(() => display.arrange(reports), [display, reports]);
   const showSources = arrangedReports.length > 0 || canAddApiSource;
@@ -164,7 +168,7 @@ export function UsageOptions({
         compact={compact}
         testID="usage-options-menu"
       >
-        <ThemedSettings size={glyphSize} uniProps={mutedIconColorMapping} />
+        <Icon name="settings" bareSize={glyphSize} />
       </ToolbarButton>
       <DropdownMenuContent
         align="end"
@@ -213,8 +217,12 @@ export function UsageOptions({
             {setting.supported ? (
               <SettingsSwitch
                 label={t("providerUsage.checkUsage")}
-                hint={t("providerUsage.checkUsageHint", { host: hostLabel })}
-                disabled={!setting.ready}
+                hint={
+                  isConnected
+                    ? t("providerUsage.checkUsageHint", { host: hostLabel })
+                    : t("workspace.terminal.hostDisconnected")
+                }
+                disabled={!setting.ready || !isConnected}
                 value={setting.enabled}
                 onValueChange={setting.setEnabled}
               />
@@ -326,7 +334,7 @@ function UsageSourceMenuItem({
       onToggle={handleSelect}
       testID={`usage-source-toggle-${entry.id}`}
     >
-      {entry.sourceLabel}
+      {formatUsageSourceName(entry)}
     </DropdownMenuCheckboxItem>
   );
 }

@@ -52,7 +52,9 @@ function withApiModelThinkingOptions(
     };
   }
   // A known ID can be missing from this Claude Code version's manifest.
-  if (isGateway && !knownModel && !manifestId) return resolveConfiguredClaudeModel(model);
+  if (isGateway && !knownModel && !manifestId) {
+    return resolveConfiguredClaudeModel(model, [...manifest.values()]);
+  }
   return model;
 }
 

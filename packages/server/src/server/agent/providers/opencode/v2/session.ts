@@ -35,7 +35,7 @@ import { toDiagnosticErrorMessage } from "../../diagnostic-utils.js";
 
 import { runProviderTurn } from "../../provider-runner.js";
 
-import { composeSystemPromptParts } from "../../../system-prompt.js";
+import { composeAgentSystemPrompt } from "../../../system-prompt.js";
 import { raceProviderRefreshAbort } from "../../../provider-refresh-deadline.js";
 
 import { type V2Connection } from "./runtime.js";
@@ -202,13 +202,16 @@ export class OpenCodeV2Session implements AgentSession {
           "OpenCode turn reconciliation failed; retrying",
         ),
       clearPermissions: async () => {
-        for (const request of this.permissions.list())
+        for (const request of this.permissions.list()) {
+          if (this.permissions.isQuestionOwnedBy(request.id, info.id)) continue;
           await this.permissions.respondToPermission(request.id, {
             behavior: "deny",
             message:
               "The user answered with a message instead of approving. Their message follows.",
           });
+        }
       },
+      hasPendingQuestion: () => this.permissions.hasPendingQuestionForSession(info.id),
     });
     this.usage = new SessionUsage({
       client: () => this.client,
@@ -276,11 +279,7 @@ export class OpenCodeV2Session implements AgentSession {
     if (this.requiresPaseoPlugin)
       await awaitPaseoPlugin({ client: this.client, location, signal: this.abort.signal });
     if (this.historyOnly) return;
-    const system = composeSystemPromptParts(
-      this.config.systemPrompt,
-      this.config.daemonAppendSystemPrompt,
-      ...(this.config.pluginAppendSystemPrompt ?? []),
-    );
+    const system = composeAgentSystemPrompt(this.config);
     if (system) {
       await this.client.session.instructions.entry.put({
         sessionID: this.id,
@@ -771,6 +770,8 @@ export class OpenCodeV2Session implements AgentSession {
     };
     if (attemptConnected) resetWatchdog();
     try {
+      // Do not use session.wait (long turns hit Node's headers timeout). The live event feed has
+      // no replay, so reconnect reconciles state from history.
       for await (const event of this.client.event.subscribe({
         signal: attempt.signal,
         onActivity: resetWatchdog,

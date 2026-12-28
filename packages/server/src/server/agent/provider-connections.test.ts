@@ -40,9 +40,10 @@ describe("managed API connections", () => {
       providerOverrides: { claude: { enabled: false } },
     });
     try {
-      expect(
-        (await manager.listProviderEnvironments()).some((entry) => entry.label === create.label),
-      ).toBe(false);
+      const usage = await manager.listUsageProviders();
+      expect([...usage.environments, ...usage.hostProviders].map(({ id }) => id)).not.toContain(
+        create.id,
+      );
       expect((await manager.resolveTargetUsageScope({ provider: create.id })) === null).toBe(true);
       expect((await manager.resolveUsageLaunch(create.id)) === undefined).toBe(true);
       expect(await manager.isProviderActiveForUsage("claude", { forceRefresh: true })).toBe(false);

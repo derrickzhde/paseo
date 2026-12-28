@@ -6,6 +6,8 @@ export interface DaemonTransport {
   local?: boolean;
   /** For connectors whose URL in the client is a placeholder. */
   readonly confidential?: boolean;
+  /** True when frames reach the daemon through a relay. A routed channel takes its origin's. */
+  relayed?: boolean;
   send: (data: string | Uint8Array | ArrayBuffer) => void | Promise<void>;
   close: (code?: number, reason?: string) => void;
   onMessage: (handler: (data: unknown, isBinary: boolean) => void | Promise<void>) => () => void;
