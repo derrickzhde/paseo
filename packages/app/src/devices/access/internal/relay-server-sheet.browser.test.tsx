@@ -361,7 +361,10 @@ describe("RelayServerSheet", () => {
       relay: SPLIT,
       connections: TABLET,
     });
+    // Filling the field scrolls to it, and that scroll's end must not pass for the warning's.
+    const fieldInView = nextScrollEnd();
     await type("relay-server-endpoint", "ws://10.0.0.6:8080");
+    await fieldInView;
     const warning = page.getByTestId("relay-server-warning");
     const revealed = nextScrollEnd();
     await tap("relay-server-confirm");
