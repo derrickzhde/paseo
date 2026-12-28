@@ -368,7 +368,7 @@ test("bundled fx requires a config entry and lists models instead of its provide
 }, 60000);
 
 test("managed API connections publish aliases without credentials and reload safely", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-managed-api-"));
+  const root = await createTempDir("paseo-managed-api-");
   const master = path.join(root, "master");
   await writeFile(master, Buffer.alloc(32, 7), { mode: 0o600 });
   vi.stubEnv("PASEO_PROVIDER_KEY_FILE", master);
@@ -450,7 +450,6 @@ test("managed API connections publish aliases without credentials and reload saf
     await client.close();
     await daemon.close();
     vi.unstubAllEnvs();
-    await rm(root, { recursive: true, force: true });
   }
 }, 60000);
 
