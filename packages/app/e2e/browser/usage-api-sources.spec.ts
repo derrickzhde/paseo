@@ -17,7 +17,6 @@ import {
   openCompactSidebar,
   openUsageFromItem,
   openUsageOptions,
-  openUsageSources,
   closeUsageOptions,
   usageModal,
 } from "../support/helpers/usage-sidebar-item";
@@ -56,7 +55,10 @@ test("opens Add API source alongside the source toggles in a direct chat", async
     await expect(page.getByTestId("usage-options-api-sources")).toHaveCount(0);
     await expect(page.getByTestId("usage-options-connection-links")).toHaveCount(0);
     await expect(page.getByTestId("usage-options-sources")).toContainText("2 of 2");
-    await openUsageSources(page);
+    await page.getByTestId("usage-options-sources").click();
+    await expect(
+      page.locator('[data-testid^="usage-source-toggle-"]:visible').first(),
+    ).toBeVisible();
     const add = page.getByTestId("usage-add-api-source");
     await expect(add).toBeVisible();
     await expect(add).toHaveAccessibleName("Add API source");
