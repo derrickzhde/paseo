@@ -12,7 +12,7 @@
 
 ### Changed
 
-- **Preserved fork behavior:** Math rendering and copying, per-model thinking controls, the phone 12/24-hour clock, switching API connections within a session, managed API usage sources, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, desktop and remote host updates from fork releases, Vitest browser CI, and the Enriched Markdown patch.
+- **Preserved fork behavior:** Math rendering and copying, per-model thinking controls, the phone 12/24-hour clock, switching API connections within a session, managed API usage sources, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, desktop and remote host updates from fork releases, and the Enriched Markdown patch.
 - **Two ways to use another account:** Upstream's **Duplicate** adds a second login of a provider. This fork's connections add an API key or gateway to an engine, and still switch within a session without a handoff summary.
 
 ## 0.23.0 - 2026-12-28
