@@ -1426,10 +1426,14 @@ describe("pressed workspace row after a runtime theme change", () => {
   ] as const) {
     it(`fills with the ${to} selection color after switching from ${from}`, async () => {
       act(() => UnistylesRuntime.setTheme(from));
-      const rowTestId = `sidebar-workspace-row-${SERVER_A}:ws-2`;
+      // The workspaces an earlier test saved for its host load after the first paint and replace the
+      // row, so each case needs a host of its own.
+      const serverId = `srv-press-${to}`;
+      const rowTestId = `sidebar-workspace-row-${serverId}:ws-2`;
+      const [regularHost] = SIX_CELL_FIXTURES.project.regular.hosts;
       const container = await mountSidebarWithCommand({
         compact: true,
-        hosts: SIX_CELL_FIXTURES.project.regular.hosts,
+        hosts: [{ serverId, label: "Host A", workspaces: regularHost.workspaces }],
         groupMode: "project",
         command: { openWorkspace: () => {} },
         readyTestId: rowTestId,
