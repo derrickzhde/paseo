@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.23.1 - 2026-12-28
+## 0.23.2 - 2026-12-30
 
-- **集成上游 v0.23.0 的 Fork 版本：** 包含 [上游 v0.23.0](https://github.com/getpaseo/paseo/releases/tag/v0.23.0)，完整说明见下方条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.23.1 的 Fork 版本：** 包含 [上游 v0.23.1](https://github.com/getpaseo/paseo/releases/tag/v0.23.1)，完整说明见下方条目。由于上游已使用 0.23.1 版本号，原 fork 0.23.1 的说明移入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 新增
 
@@ -14,6 +14,21 @@
 
 - **保留的 fork 行为：** 数学公式渲染和复制、按模型的思考控制、手机 12/24 小时制、会话内切换 API 连接、托管 API 用量来源、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新桌面端和远程主机，以及 Enriched Markdown 补丁。
 - **使用其他账号的两种方式：** 上游的 **复制** 功能为提供商添加第二个登录账号。本 fork 的连接功能为引擎接入 API 密钥或网关，仍可在会话内切换，且不附带交接摘要。
+
+## 0.23.1 - 2026-12-29
+
+### 修复
+
+- 修复列出、分页或搜索已归档 Agent 时读取全部已保存记录，导致存有数千个已归档 Agent 的主机出现 daemon 卡顿的问题 ([#15535](https://github.com/getpaseo/paseo/pull/15535), [#15544](https://github.com/getpaseo/paseo/pull/15544), [#15554](https://github.com/getpaseo/paseo/pull/15554))
+- 修复打开落后超过一页的缓存聊天后，**正在更新消息** 横幅持续卡住 65 秒的问题 ([#15509](https://github.com/getpaseo/paseo/pull/15509), [#15570](https://github.com/getpaseo/paseo/pull/15570)，贡献者：[@june-oh](https://github.com/june-oh))
+- 修复同一 ChatGPT Team、Business 或 Enterprise 工作区中的不同 Codex 用户席位被合并为单个用量卡片的问题（现有 Codex 用量卡片的显示与排序偏好将重置一次）([#15519](https://github.com/getpaseo/paseo/pull/15519)，贡献者：[@HoangNguyen0403](https://github.com/HoangNguyen0403))
+- 规范化手动编辑过的工作区记录中为 `null` 的可选字段，使其无需触发校验错误即可正常加载 ([#15517](https://github.com/getpaseo/paseo/pull/15517))
+
+> **体验原生桌面端应用 (GPUI)**
+>
+> 基于 GPUI（而非 Electron）构建的实验性原生 Paseo 桌面端现已推出，支持 macOS (Apple Silicon) 与 Linux。[下载最新 Nightly](https://paseo.sh/download#native)，并在 [Discord](https://discord.gg/jz8T2uahpH) 或 [GitHub](https://github.com/getpaseo/paseo/issues) 提交反馈。
+>
+> 标准 Electron 桌面端将继续照常运行。
 
 ## 0.23.0 - 2026-12-28
 

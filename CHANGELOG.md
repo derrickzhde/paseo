@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.23.1 - 2026-12-28
+## 0.23.2 - 2026-12-30
 
-- **Fork release integrating upstream v0.23.0:** Includes [upstream v0.23.0](https://github.com/getpaseo/paseo/releases/tag/v0.23.0), listed in full below. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
+- **Fork release integrating upstream v0.23.1:** Includes [upstream v0.23.1](https://github.com/getpaseo/paseo/releases/tag/v0.23.1), listed in full below. The fork 0.23.1 notes move into this entry because upstream now uses that version number. Download this fork from [GitHub releases](https://github.com/derrickzhde/paseo/releases).
 
 ### Added
 
@@ -14,6 +14,21 @@
 
 - **Preserved fork behavior:** Math rendering and copying, per-model thinking controls, the phone 12/24-hour clock, switching API connections within a session, managed API usage sources, Codex `/goal` follow-up steering, Expo push recovery, the Claude imported-session cache, Claude API and gateway model discovery, measured session speed and cache-hit metrics, desktop and remote host updates from fork releases, and the Enriched Markdown patch.
 - **Two ways to use another account:** Upstream's **Duplicate** adds a second login of a provider. This fork's connections add an API key or gateway to an engine, and still switch within a session without a handoff summary.
+
+## 0.23.1 - 2026-12-29
+
+### Fixed
+
+- Fixed listing, paging, and searching archived agents reading every stored record and pausing the daemon on hosts with thousands of archived agents ([#15535](https://github.com/getpaseo/paseo/pull/15535), [#15544](https://github.com/getpaseo/paseo/pull/15544), [#15554](https://github.com/getpaseo/paseo/pull/15554))
+- Fixed the **Updating messages** banner staying stuck for 65 seconds after opening a cached chat that is more than one page behind ([#15509](https://github.com/getpaseo/paseo/pull/15509), [#15570](https://github.com/getpaseo/paseo/pull/15570) by [@june-oh](https://github.com/june-oh))
+- Fixed separate Codex user seats in the same ChatGPT Team, Business, or Enterprise workspace merging into a single usage card (existing Codex usage card visibility and order preferences reset once) ([#15519](https://github.com/getpaseo/paseo/pull/15519) by [@HoangNguyen0403](https://github.com/HoangNguyen0403))
+- Normalized `null` optional fields in edited workspace records so they load cleanly without failing validation ([#15517](https://github.com/getpaseo/paseo/pull/15517))
+
+> **Try the native desktop app (GPUI)**
+>
+> An experimental native Paseo desktop app running on GPUI instead of Electron is now available for macOS (Apple Silicon) and Linux. [Download the latest Nightly](https://paseo.sh/download#native) and send feedback on [Discord](https://discord.gg/jz8T2uahpH) or [GitHub](https://github.com/getpaseo/paseo/issues).
+>
+> The standard Electron desktop app continues to work as normal.
 
 ## 0.23.0 - 2026-12-28
 
