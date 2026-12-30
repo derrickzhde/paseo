@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.23.2 - 2026-12-30
+## 0.23.3 - 2026-12-30
 
-- **集成上游 v0.23.1 的 Fork 版本：** 包含 [上游 v0.23.1](https://github.com/getpaseo/paseo/releases/tag/v0.23.1)，完整说明见下方条目。由于上游已使用 0.23.1 版本号，原 fork 0.23.1 的说明移入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
+- **集成上游 v0.23.2 的 Fork 版本：** 包含 [上游 v0.23.2](https://github.com/getpaseo/paseo/releases/tag/v0.23.2)，完整说明见下方条目。由于上游已使用 0.23.2 版本号，原 fork 0.23.2 的说明移入本条目。请从本 fork 的 [GitHub releases](https://github.com/derrickzhde/paseo/releases) 下载。
 
 ### 新增
 
@@ -14,6 +14,18 @@
 
 - **保留的 fork 行为：** 数学公式渲染和复制、按模型的思考控制、手机 12/24 小时制、会话内切换 API 连接、托管 API 用量来源、Codex `/goal` 后续引导、Expo 推送恢复、Claude 导入会话缓存、Claude API 和网关模型发现、实测会话速度和缓存命中率、从 fork 版本更新桌面端和远程主机，以及 Enriched Markdown 补丁。
 - **使用其他账号的两种方式：** 上游的 **复制** 功能为提供商添加第二个登录账号。本 fork 的连接功能为引擎接入 API 密钥或网关，仍可在会话内切换，且不附带交接摘要。
+
+## 0.23.2 - 2026-12-30
+
+### 修复
+
+- 修复在全新 `pnpm` 安装后 daemon 无法启动的问题，现已在 `@getpaseo/server` 中直接声明 `@noble/curves` 依赖 ([#15563](https://github.com/getpaseo/paseo/pull/15563)，贡献者：[@nathanmcnulty](https://github.com/nathanmcnulty))
+
+> **体验原生桌面端应用 (GPUI)**
+>
+> 基于 GPUI（而非 Electron）构建的实验性原生 Paseo 桌面端现已推出，支持 macOS (Apple Silicon) 与 Linux。[下载最新 Nightly](https://paseo.sh/download#native)，并在 [Discord](https://discord.gg/jz8T2uahpH) 或 [GitHub](https://github.com/getpaseo/paseo/issues) 提交反馈。
+>
+> 标准 Electron 桌面端将继续照常运行。
 
 ## 0.23.1 - 2026-12-29
 

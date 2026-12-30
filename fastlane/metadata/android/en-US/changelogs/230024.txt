@@ -1,6 +1,8 @@
-- Fork release integrating upstream v0.23.1: Includes upstream v0.23.1, listed in full below. The fork 0.23.1 notes move into this entry because upstream now uses that version number. Download this fork from GitHub releases.
+Try the native desktop app (GPUI)
+An experimental native Paseo desktop app running on GPUI instead of Electron is now available for macOS (Apple Silicon) and Linux. Download the latest Nightly and send feedback on Discord or GitHub.
+The standard Electron desktop app continues to work as normal.
 
-Added
-- Usage for Chinese AI plans: Add usage sources for GLM, Z.ai, MiniMax, Kimi, MiMo, DeepSeek, Tencent Cloud, Volcengine, and Alibaba Model Studio, with the region or plan you choose. Baidu Qianfan opens its plan console.
+Fixed
+- Fixed the daemon failing to start after a clean pnpm install by declaring @noble/curves directly in @getpaseo/server
 
 Full notes: https://paseo.sh/changelog
