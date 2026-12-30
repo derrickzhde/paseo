@@ -544,6 +544,8 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
     });
 
     const firstPromise = client.fetchCatalog({ scope: "global", force: false });
+    // Each fetch reads settings.json before it probes, so the second could otherwise probe first.
+    await vi.waitFor(() => expect(call).toBe(1));
     const second = await client.fetchCatalog({ scope: "global", force: true });
     expect(second.models.map((m) => m.id)).toEqual(["claude-opus-5-6"]);
 
