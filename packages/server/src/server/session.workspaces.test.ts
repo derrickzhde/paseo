@@ -612,6 +612,7 @@ interface WorkspaceSessionOptions {
   terminalManager?: TerminalManager | null;
   agentManager?: { [K in keyof SessionOptions["agentManager"]]?: unknown };
   registeredProviders?: string[];
+  managedConnections?: string[];
   onStoredProjection?: (id: string) => void;
   agentStorage?: AgentStorageStub;
   /** Real storage, for reads the database answers. Replaces the fake. */
@@ -697,9 +698,11 @@ function createSessionForWorkspaceTests(options: WorkspaceSessionOptions = {}): 
   };
   const workspaceGitService = options.workspaceGitService ?? createNoopWorkspaceGitService();
   const providerSnapshotManager = createProviderSnapshotManagerStub().manager;
-  const { registeredProviders } = options;
+  const { registeredProviders, managedConnections } = options;
   if (registeredProviders)
     providerSnapshotManager.listRegisteredProviderIds = () => registeredProviders;
+  if (managedConnections)
+    providerSnapshotManager.isManagedConnection = (id) => managedConnections.includes(id);
 
   const { onStoredProjection } = options;
   let agentProjector: SessionOptions["agentProjector"];
@@ -3515,7 +3518,7 @@ test("legacy unscoped fetch_agents keeps global workspace behavior", async () =>
 /** A session over real agent storage, for history: the database answers its reads. */
 function databaseAgentSession(
   registeredProviders: string[],
-  options: Pick<WorkspaceSessionOptions, "onStoredProjection"> = {},
+  options: Pick<WorkspaceSessionOptions, "managedConnections" | "onStoredProjection"> = {},
 ) {
   const agentStorage = new AgentStorage(
     path.join(tmpdir(), `agent-history-${randomUUID()}`),
@@ -3532,7 +3535,11 @@ function databaseAgentSession(
   return { session, store };
 }
 
-async function historySession(ids: string[], registeredProviders: string[]) {
+async function historySession(
+  ids: string[],
+  registeredProviders: string[],
+  managedConnections: string[] = [],
+) {
   const emitted: SessionOutboundMessage[] = [];
 
   const historyCwd = path.resolve("/tmp/history");
@@ -3557,6 +3564,7 @@ async function historySession(ids: string[], registeredProviders: string[]) {
 
   const projected: string[] = [];
   const { session, store } = databaseAgentSession(registeredProviders, {
+    managedConnections,
     onStoredProjection: (id) => projected.push(id),
   });
   await store(
@@ -3627,6 +3635,37 @@ test("fetch_agent_history_request pages tied archives from an unavailable provid
   expect(second.entries.map(({ agent }) => agent.id)).toEqual(["c"]);
   expect(second.entries[0]?.agent.providerUnavailable).toBe(true);
   expect(second.pageInfo).toMatchObject({ nextCursor: null, hasMore: false });
+});
+
+test("agent lists and history keep a managed connection agent on its usage connection", async () => {
+  const providers = ["codex", "work-key"];
+  const { session, emitted, store } = await historySession(["engine"], providers, ["work-key"]);
+  session.updateClientCapabilities({ [CLIENT_CAPS.allProviders]: true });
+  const connectionAgent = Object.assign(
+    makeStoredAgent({
+      id: "connection",
+      workspaceId: "ws-history",
+      cwd: path.resolve("/tmp/history"),
+      updatedAt: "2026-03-01T12:00:00.000Z",
+      status: "idle",
+    }),
+    { provider: "work-key" },
+  );
+  await store(connectionAgent);
+  await session.handleMessage({
+    type: "fetch_agents_request",
+    requestId: "list",
+    filter: { includeArchived: true },
+  });
+  await session.handleMessage({ type: "fetch_agent_history_request", requestId: "history" });
+
+  for (const type of ["fetch_agents_response", "fetch_agent_history_response"] as const) {
+    const entries = findByType(emitted, type)?.payload.entries ?? [];
+    expect(entries.map(({ agent }) => [agent.id, agent.usageConnectionId]).sort(), type).toEqual([
+      ["connection", "work-key"],
+      ["engine", undefined],
+    ]);
+  }
 });
 
 test("fetch_agent_history_request searches titles literally and ignoring case", async () => {
