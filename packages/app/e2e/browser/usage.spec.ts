@@ -1207,6 +1207,11 @@ test.describe("login usage, clocks, and backoff", () => {
       const forecast = card.getByText(EXHAUSTION_CLOCK);
       await expect(forecast).toBeVisible();
       const forecastTime = (await forecast.innerText()).replace(/^[^0-9]+/, "");
+      // A card streams in before its list request finishes. Moving the clock then times the request
+      // out, and a failed list hides the forecast.
+      await expect(page.getByRole("button", { name: "Refresh all", exact: true })).toBeEnabled({
+        timeout: 30_000,
+      });
       await advanceUsageClock(page, 120_000);
       await expect(card.getByTestId("usage-freshness")).toHaveText(/^Updated [12]m ago$/);
       await expect(card.getByText(/resets in (28|29)m/).first()).toBeVisible();
